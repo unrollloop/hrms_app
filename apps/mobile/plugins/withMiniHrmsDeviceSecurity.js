@@ -86,7 +86,7 @@ class MiniHrmsDeviceSecurityModule(private val reactContext: ReactApplicationCon
   private fun decryptSession(stored: String): String? {
     if (!stored.startsWith("v1:")) {
       // Reject unencrypted session payloads rather than trusting plaintext prefs
-      prefs.edit().remove("persisted_session_json").apply()
+      prefs().edit().remove("persisted_session_json").apply()
       return null
     }
     val parts = stored.split(":")

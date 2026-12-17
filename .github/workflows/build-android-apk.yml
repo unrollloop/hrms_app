@@ -35,7 +35,6 @@ jobs:
 
     env:
       CI: '1'
-      NODE_ENV: production
 
     steps:
       - name: Checkout repository

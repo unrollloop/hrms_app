@@ -33,7 +33,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
-      contents: write
+      contents: read
+
+    outputs:
+      apk_name: ${{ steps.collect.outputs.apk_name }}
+      release_tag: ${{ steps.collect.outputs.release_tag }}
+      is_release_signed: ${{ steps.signing.outputs.is_release_signed }}
 
     env:
       CI: '1'
@@ -41,13 +46,15 @@ jobs:
     steps:
       - name: Checkout repository
         env:
-          GH_TOKEN: ${{ github.token }}
+          TARGET_REPO: ${{ github.repository }}
+          TARGET_BRANCH: ${{ github.ref_name }}
+          TARGET_SHA: ${{ github.sha }}
         run: |
-          BRANCH="${GITHUB_REF_NAME:-main}"
-          git clone --depth 1 --branch "$BRANCH" "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
-          if [ -n "${GITHUB_SHA:-}" ]; then
-            git fetch --depth 1 origin "${GITHUB_SHA}" || true
-            git checkout -f "${GITHUB_SHA}" || true
+          BRANCH="${TARGET_BRANCH:-main}"
+          git clone --depth 1 --branch "$BRANCH" "https://github.com/${TARGET_REPO}.git" .
+          if [ -n "$TARGET_SHA" ]; then
+            git fetch --depth 1 origin "$TARGET_SHA"
+            git checkout -f "$TARGET_SHA"
           fi
 
       - name: Setup pnpm
@@ -92,7 +99,7 @@ jobs:
           if [ ! -f .npmrc ]; then
             printf "node-linker=hoisted\nshamefully-hoist=true\n" > .npmrc
           fi
-          pnpm install --no-frozen-lockfile
+          pnpm install --frozen-lockfile || pnpm install --no-frozen-lockfile
 
       - name: Typecheck mobile workspace
         run: pnpm --filter @minihrms/app-mobile run typecheck
@@ -101,7 +108,8 @@ jobs:
         working-directory: apps/mobile
         run: npx expo prebuild --platform android --clean --no-install
 
-      - name: Configure optional release keystore signing
+      - name: Configure Android release keystore signing
+        id: signing
         working-directory: apps/mobile/android
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -110,16 +118,18 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "No ANDROID_KEYSTORE_BASE64 secret configured; using Gradle default signing."
+            echo "is_release_signed=false" >> "$GITHUB_OUTPUT"
+            echo "No ANDROID_KEYSTORE_BASE64 secret configured; Gradle will use default debug signing (published as prerelease)."
             exit 0
           fi
+          echo "is_release_signed=true" >> "$GITHUB_OUTPUT"
           echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > app/release.keystore
           {
-            echo "MYAPP_UPLOAD_STORE_FILE=release.keystore"
-            echo "MYAPP_UPLOAD_KEY_ALIAS=${ANDROID_KEY_ALIAS}"
-            echo "MYAPP_UPLOAD_STORE_PASSWORD=${ANDROID_KEYSTORE_PASSWORD}"
-            echo "MYAPP_UPLOAD_KEY_PASSWORD=${ANDROID_KEY_PASSWORD}"
-          } >> gradle.properties
+            echo "ORG_GRADLE_PROJECT_MYAPP_UPLOAD_STORE_FILE=release.keystore"
+            echo "ORG_GRADLE_PROJECT_MYAPP_UPLOAD_KEY_ALIAS=${ANDROID_KEY_ALIAS}"
+            echo "ORG_GRADLE_PROJECT_MYAPP_UPLOAD_STORE_PASSWORD=${ANDROID_KEYSTORE_PASSWORD}"
+            echo "ORG_GRADLE_PROJECT_MYAPP_UPLOAD_KEY_PASSWORD=${ANDROID_KEY_PASSWORD}"
+          } >> "$GITHUB_ENV"
           node -e '
             const fs = require("fs");
             const p = "app/build.gradle";
@@ -138,19 +148,27 @@ jobs:
 
       - name: Build Android APK with Gradle
         working-directory: apps/mobile/android
+        env:
+          INPUT_BUILD_TYPE: ${{ github.event.inputs.build_type }}
         run: |
           chmod +x gradlew
-          VARIANT="${{ github.event.inputs.build_type || 'release' }}"
+          VARIANT="${INPUT_BUILD_TYPE:-release}"
           if [ "$VARIANT" = "debug" ]; then
             ./gradlew assembleDebug --no-daemon --stacktrace
           else
             ./gradlew assembleRelease --no-daemon --stacktrace
           fi
 
-      - name: Collect built APK
+      - name: Scrub transient release keystore
+        if: always()
+        run: rm -f apps/mobile/android/app/release.keystore
+
+      - name: Collect built APK & SHA-256 checksum
         id: collect
+        env:
+          INPUT_BUILD_TYPE: ${{ github.event.inputs.build_type }}
         run: |
-          VARIANT="${{ github.event.inputs.build_type || 'release' }}"
+          VARIANT="${INPUT_BUILD_TYPE:-release}"
           APK_PATH=$(find apps/mobile/android/app/build/outputs/apk/"$VARIANT" -name "*.apk" | head -n 1)
           if [ -z "$APK_PATH" ]; then
             echo "No APK produced in apps/mobile/android/app/build/outputs/apk/$VARIANT" >&2
@@ -161,6 +179,7 @@ jobs:
           OUT_NAME="prasad-netralaya-v${VERSION}-vc${VCODE}-${VARIANT}.apk"
           mkdir -p artifacts
           cp "$APK_PATH" "artifacts/${OUT_NAME}"
+          sha256sum "artifacts/${OUT_NAME}" > "artifacts/${OUT_NAME}.sha256"
           echo "apk_file=artifacts/${OUT_NAME}" >> "$GITHUB_OUTPUT"
           echo "apk_name=${OUT_NAME}" >> "$GITHUB_OUTPUT"
           echo "release_tag=v${VERSION}-vc${VCODE}" >> "$GITHUB_OUTPUT"
@@ -169,20 +188,41 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.collect.outputs.apk_name }}
-          path: ${{ steps.collect.outputs.apk_file }}
+          path: artifacts/*
           retention-days: 30
 
-      - name: Publish Direct APK to GitHub Release
+  publish-android-release:
+    name: Publish Android APK Release
+    needs: build-android-apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download built APK artifact
+        uses: actions/download-artifact@v5
+        with:
+          name: ${{ needs.build-android-apk.outputs.apk_name }}
+          path: artifacts
+
+      - name: Publish APK to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build-android-apk.outputs.release_tag }}
+          APK_NAME: ${{ needs.build-android-apk.outputs.apk_name }}
+          IS_RELEASE_SIGNED: ${{ needs.build-android-apk.outputs.is_release_signed }}
+          COMMIT_SHA: ${{ github.sha }}
         run: |
-          TAG="${{ steps.collect.outputs.release_tag }}"
-          APK="${{ steps.collect.outputs.apk_file }}"
+          APK="artifacts/${APK_NAME}"
+          SUM="artifacts/${APK_NAME}.sha256"
+          EXTRA_FLAG="--latest"
+          if [ "$IS_RELEASE_SIGNED" != "true" ]; then
+            EXTRA_FLAG="--prerelease"
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK" --clobber
+            gh release upload "$TAG" "$APK" "$SUM" --clobber
           else
-            gh release create "$TAG" "$APK" \
+            gh release create "$TAG" "$APK" "$SUM" \
               --title "Prasad Netralaya Android (${TAG})" \
-              --notes "Automated Android APK build from main (${GITHUB_SHA})." \
-              --latest
+              --notes "Automated Android APK build from main (${COMMIT_SHA})." \
+              "$EXTRA_FLAG"
           fi

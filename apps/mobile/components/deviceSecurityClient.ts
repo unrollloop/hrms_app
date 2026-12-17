@@ -168,6 +168,10 @@ export async function generateDeviceBoundKeyPair(
     };
   }
 
+  if (platform === 'android' && typeof navigator !== 'undefined' && (navigator as any).product === 'ReactNative' && !nativeBridgeRef) {
+    throw new Error('Hardware AndroidKeyStore security bridge is unavailable in this build.');
+  }
+
   if (typeof crypto === 'undefined' || !crypto.subtle) {
     throw new Error('Hardware Keystore bridge unavailable on this device runtime.');
   }
@@ -369,14 +373,10 @@ const SESSION_FALLBACK_KEY = 'prasad_netralaya_mobile_session';
 export async function saveMobileSession(session: any): Promise<void> {
   const raw = JSON.stringify(session);
   if (nativeBridgeRef?.saveStoredSession) {
-    await nativeBridgeRef.saveStoredSession(raw).catch(() => {});
+    await nativeBridgeRef.saveStoredSession(raw);
+    return;
   }
-  try {
-    const ls = (globalThis as any)?.localStorage;
-    if (ls) ls.setItem(SESSION_FALLBACK_KEY, raw);
-  } catch {
-    // Non-web native runtime
-  }
+  // Never store bearer tokens in plaintext web localStorage
 }
 
 export async function loadMobileSession(): Promise<any | null> {
@@ -385,15 +385,8 @@ export async function loadMobileSession(): Promise<any | null> {
       const raw = await nativeBridgeRef.getStoredSession();
       if (raw) return JSON.parse(raw);
     } catch {
-      // Ignore parse/native fallback errors
+      return null;
     }
-  }
-  try {
-    const ls = (globalThis as any)?.localStorage;
-    const raw = ls ? ls.getItem(SESSION_FALLBACK_KEY) : null;
-    if (raw) return JSON.parse(raw);
-  } catch {
-    // Non-web native runtime
   }
   return null;
 }

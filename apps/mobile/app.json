@@ -25,14 +25,13 @@
       "infoPlist": {
         "NSCameraUsageDescription": "MiniHRMS requires camera access for live verified attendance selfie capture.",
         "NSLocationWhenInUseUsageDescription": "MiniHRMS requires GPS location to verify hospital geofence perimeter presence.",
-        "NSLocationAlwaysAndWhenInUseUsageDescription": "MiniHRMS requires location access to verify staff duty roster geofence compliance.",
         "ITSAppUsesNonExemptEncryption": false,
         "UIRequiresFullScreen": false
       }
     },
     "android": {
       "package": "com.unrollloop.minihrms.staff",
-      "versionCode": 11,
+      "versionCode": 12,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0C142B"
@@ -43,8 +42,7 @@
         "android.permission.ACCESS_FINE_LOCATION",
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.POST_NOTIFICATIONS",
-        "android.permission.READ_PHONE_STATE",
-        "android.permission.RECORD_AUDIO"
+        "android.permission.READ_PHONE_STATE"
       ]
     },
     "plugins": [

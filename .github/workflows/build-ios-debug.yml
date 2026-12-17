@@ -24,7 +24,12 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 60
     permissions:
-      contents: write
+      contents: read
+
+    outputs:
+      release_tag: ${{ steps.pkg.outputs.release_tag }}
+      ipa_name: ${{ steps.pkg.outputs.ipa_name }}
+      sim_name: ${{ steps.pkg.outputs.sim_name }}
 
     env:
       CI: '1'
@@ -33,13 +38,15 @@ jobs:
     steps:
       - name: Checkout repository
         env:
-          GH_TOKEN: ${{ github.token }}
+          TARGET_REPO: ${{ github.repository }}
+          TARGET_BRANCH: ${{ github.ref_name }}
+          TARGET_SHA: ${{ github.sha }}
         run: |
-          BRANCH="${GITHUB_REF_NAME:-main}"
-          git clone --depth 1 --branch "$BRANCH" "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
-          if [ -n "${GITHUB_SHA:-}" ]; then
-            git fetch --depth 1 origin "${GITHUB_SHA}" || true
-            git checkout -f "${GITHUB_SHA}" || true
+          BRANCH="${TARGET_BRANCH:-main}"
+          git clone --depth 1 --branch "$BRANCH" "https://github.com/${TARGET_REPO}.git" .
+          if [ -n "$TARGET_SHA" ]; then
+            git fetch --depth 1 origin "$TARGET_SHA"
+            git checkout -f "$TARGET_SHA"
           fi
 
       - name: Setup pnpm
@@ -57,7 +64,7 @@ jobs:
           if [ ! -f .npmrc ]; then
             printf "node-linker=hoisted\nshamefully-hoist=true\n" > .npmrc
           fi
-          pnpm install --no-frozen-lockfile
+          pnpm install --frozen-lockfile || pnpm install --no-frozen-lockfile
 
       - name: Typecheck mobile workspace
         run: pnpm --filter @minihrms/app-mobile run typecheck
@@ -133,8 +140,8 @@ jobs:
           ABS_ART="$(pwd)/artifacts/${SIM_NAME}"
           (cd "$(dirname "$SIM_APP")" && zip -qr "$ABS_ART" "$(basename "$SIM_APP")")
 
-          echo "ipa_file=artifacts/${IPA_NAME}" >> "$GITHUB_OUTPUT"
-          echo "sim_file=artifacts/${SIM_NAME}" >> "$GITHUB_OUTPUT"
+          echo "ipa_name=${IPA_NAME}" >> "$GITHUB_OUTPUT"
+          echo "sim_name=${SIM_NAME}" >> "$GITHUB_OUTPUT"
           echo "release_tag=ios-v${VERSION}-vc${VCODE}" >> "$GITHUB_OUTPUT"
 
       - name: Upload iOS Debug Artifacts
@@ -144,18 +151,34 @@ jobs:
           path: artifacts/*
           retention-days: 30
 
+  publish-ios-release:
+    name: Publish Unsigned iOS Debug Release
+    needs: build-ios-debug
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download built iOS artifacts
+        uses: actions/download-artifact@v5
+        with:
+          name: ${{ needs.build-ios-debug.outputs.release_tag }}
+          path: artifacts
+
       - name: Publish Unsigned iOS Debug Release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build-ios-debug.outputs.release_tag }}
+          IPA_NAME: ${{ needs.build-ios-debug.outputs.ipa_name }}
+          SIM_NAME: ${{ needs.build-ios-debug.outputs.sim_name }}
+          COMMIT_SHA: ${{ github.sha }}
         run: |
-          TAG="${{ steps.pkg.outputs.release_tag }}"
-          IPA="${{ steps.pkg.outputs.ipa_file }}"
-          SIM="${{ steps.pkg.outputs.sim_file }}"
+          IPA="artifacts/${IPA_NAME}"
+          SIM="artifacts/${SIM_NAME}"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$IPA" "$SIM" --clobber
           else
             gh release create "$TAG" "$IPA" "$SIM" \
               --title "Prasad Netralaya iOS Debug (${TAG})" \
-              --notes "Unsigned iOS Debug IPA (sideload via Sideloadly / AltStore / Xcode) and Simulator .app build from ${GITHUB_SHA}." \
+              --notes "Unsigned iOS Debug IPA (sideload via Sideloadly / AltStore / Xcode) and Simulator .app build from ${COMMIT_SHA}." \
               --prerelease
           fi

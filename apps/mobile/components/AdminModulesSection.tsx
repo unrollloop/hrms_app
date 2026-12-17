@@ -342,13 +342,12 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
         }),
       });
       const code = String(res.oneTimeOtpCode || '');
-      const copied = code ? await copyTextToClipboard(code, 'One-Time Verification OTP') : false;
       setOtpModalData({
         otpCode: code,
         userEmail: res.email || target.email || target.label,
         userName: target.label,
         expiresAt: res.expiresAt || new Date(Date.now() + 600000).toISOString(),
-        copied,
+        copied: false,
       });
     } catch (err: any) {
       Alert.alert('OTP Generation Failed', err?.message || 'Only Organisation Admin or Super Admin can generate One-Time OTPs.');
@@ -845,7 +844,7 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
                   if (!otpModalData?.otpCode) return;
                   const ok = await copyTextToClipboard(otpModalData.otpCode, 'One-Time Verification OTP');
                   setOtpModalData(prev => (prev ? { ...prev, copied: ok || prev.copied } : null));
-                  showFeedback('OTP Copied', `Copied ${otpModalData.otpCode} to clipboard.`);
+                  showFeedback('OTP Copied', 'One-Time Verification OTP copied to clipboard.');
                 }}
               />
               <NativeButton label="Done" variant="secondary" compact onPress={() => setOtpModalData(null)} />

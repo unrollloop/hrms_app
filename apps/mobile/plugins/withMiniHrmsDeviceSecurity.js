@@ -85,8 +85,9 @@ class MiniHrmsDeviceSecurityModule(private val reactContext: ReactApplicationCon
 
   private fun decryptSession(stored: String): String? {
     if (!stored.startsWith("v1:")) {
-      // Legacy unencrypted session payload -> clear after read/migration
-      return stored
+      // Reject unencrypted session payloads rather than trusting plaintext prefs
+      prefs.edit().remove("persisted_session_json").apply()
+      return null
     }
     val parts = stored.split(":")
     if (parts.size != 3) return null
@@ -435,24 +436,26 @@ class MiniHrmsDeviceSecurityModule(private val reactContext: ReactApplicationCon
         if (rawCert != null) {
           base64UrlNoPad(MessageDigest.getInstance("SHA-256").digest(rawCert))
         } else {
-          "unknown-cert"
+          promise.reject("CERT_UNAVAILABLE", "APK signing certificate unavailable")
+          return
         }
-      } catch (_: Exception) {
-        "unknown-cert"
+      } catch (e: Exception) {
+        promise.reject("CERT_ERROR", e.message, e)
+        return
       }
 
       // Sign the attestation challenge nonce with the device's AndroidKeyStore ECDSA key
       val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-      val sigToken = if (ks.containsAlias(keyAlias)) {
-        val priv = ks.getKey(keyAlias, null) as PrivateKey
-        val sig = Signature.getInstance("SHA256withECDSA").apply {
-          initSign(priv)
-          update("\$nonce:\${reactContext.packageName}:\$certDigest".toByteArray(Charsets.UTF_8))
-        }.sign()
-        "ks-att-\${base64UrlNoPad(derToP1363(sig))}"
-      } else {
-        "att-\${sha256Hex("\$nonce:\${reactContext.packageName}:\$certDigest")}"
+      if (!ks.containsAlias(keyAlias)) {
+        promise.reject("KEY_MISSING", "Hardware Keystore key alias not initialized")
+        return
       }
+      val priv = ks.getKey(keyAlias, null) as PrivateKey
+      val sig = Signature.getInstance("SHA256withECDSA").apply {
+        initSign(priv)
+        update("\$nonce:\${reactContext.packageName}:\$certDigest".toByteArray(Charsets.UTF_8))
+      }.sign()
+      val sigToken = "ks-att-\${base64UrlNoPad(derToP1363(sig))}"
 
       val deviceVerdicts = Arguments.createArray().apply {
         pushString(if (isLikelyEmulator()) "MEETS_BASIC_INTEGRITY" else "MEETS_DEVICE_INTEGRITY")
@@ -478,7 +481,13 @@ class MiniHrmsDeviceSecurityModule(private val reactContext: ReactApplicationCon
     try {
       val clipboard = reactContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
       if (clipboard != null) {
-        clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+        val clip = ClipData.newPlainText(label, text)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+          clip.description.extras = android.os.PersistableBundle().apply {
+            putBoolean("android.content.extra.IS_SENSITIVE", true)
+          }
+        }
+        clipboard.setPrimaryClip(clip)
         promise.resolve(true)
       } else {
         promise.resolve(false)

@@ -324,6 +324,12 @@ export default function App() {
         },
       });
       const json = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        setSession(null);
+        setBoundDeviceCtx(null);
+        void clearMobileSession();
+        throw new Error(json.error || 'Session expired or revoked. Please sign in again.');
+      }
       if (!res.ok) {
         throw new Error(json.error || `Request failed (${res.status})`);
       }
@@ -410,15 +416,18 @@ export default function App() {
     try {
       const data = await apiFetch<any>('/api/v1/auth/switch-org', {
         method: 'POST',
-        body: JSON.stringify({ organisationId: nextOrg.organisationId }),
+        body: JSON.stringify({ targetOrganisationId: nextOrg.organisationId }),
       });
+      if (!data?.token || !Array.isArray(data.roles)) {
+        throw new Error('Invalid switch-organisation response from server');
+      }
       const updatedSession: MobileSession = {
         ...session,
-        token: data.token || session.token,
-        activeOrganisationId: nextOrg.organisationId,
-        activeMembershipId: nextOrg.id,
-        roles: data.roles || session.roles,
-        permissions: data.permissions || session.permissions || [],
+        token: data.token,
+        activeOrganisationId: data.activeOrganisationId || nextOrg.organisationId,
+        activeMembershipId: data.activeMembershipId || nextOrg.id,
+        roles: data.roles,
+        permissions: Array.isArray(data.permissions) ? data.permissions : [],
       };
       setSession(updatedSession);
       await saveMobileSession(updatedSession);
@@ -516,10 +525,15 @@ export default function App() {
         setLeaveTypes(Array.isArray(leaveTypesRes) ? leaveTypesRes : []);
         setLeaveBalances(Array.isArray(leaveBalRes) ? leaveBalRes : []);
         setLeaveApps(Array.isArray(leaveAppRes) ? leaveAppRes : []);
+        const canViewAllSlips =
+          (session.permissions || []).includes('payroll:view_all') ||
+          (session.roles || []).some((r: string) =>
+            ['Platform Super Admin', 'Organisation Admin', 'Payroll Manager', 'Accountant', 'Director', 'HR Manager'].includes(r)
+          );
         const combinedSlips =
           Array.isArray(mySlipsRes) && mySlipsRes.length > 0
             ? mySlipsRes
-            : Array.isArray(allSlipsRes)
+            : canViewAllSlips && Array.isArray(allSlipsRes)
             ? allSlipsRes
             : [];
         setPayslips(combinedSlips);
@@ -641,11 +655,14 @@ export default function App() {
     const perm = cameraPermission?.granted
       ? cameraPermission
       : await requestCameraPermission().catch(() => null);
-    if (perm?.granted) {
-      setPendingPunchType(type);
+    if (!perm?.granted) {
+      Alert.alert(
+        'Camera Permission Required',
+        'Please grant camera permission to capture a live attendance verification selfie.'
+      );
       return;
     }
-    await executeFinalPunch(type, undefined);
+    setPendingPunchType(type);
   };
 
   const handleCaptureSelfieAndPunch = async () => {
@@ -655,12 +672,15 @@ export default function App() {
       let selfieBase64: string | undefined;
       if (cameraRef.current) {
         const photo = await cameraRef.current.takePictureAsync({
-          quality: 0.35,
+          quality: 0.25,
           base64: true,
         });
         if (photo?.base64) {
-          selfieBase64 = `data:image/jpeg;base64,${photo.base64.slice(0, 120000)}`;
+          selfieBase64 = `data:image/jpeg;base64,${photo.base64}`;
         }
+      }
+      if (!selfieBase64) {
+        throw new Error('Could not capture live attendance selfie');
       }
       const punchType = pendingPunchType;
       setPendingPunchType(null);
@@ -678,9 +698,9 @@ export default function App() {
   ) => {
     setIsPunching(true);
     try {
-      const freshCoords = (await refreshLocation()) || locationCoords;
+      const freshCoords = await refreshLocation();
       if (!freshCoords) {
-        throw new Error('Genuine device GPS coordinates are required for attendance verification.');
+        throw new Error('Fresh genuine device GPS coordinates are required for attendance verification.');
       }
       const punchRes = await boundDeviceCtx.executeSignedPunch({
         eventType: type,
@@ -1789,7 +1809,22 @@ export default function App() {
                             );
                             await apiFetch(`/api/v1/notifications/${circ.id}/read`, { method: 'POST' }).catch(() => undefined);
                           }
-                          setCurrentTab(circ.deepLink as MobileNavKey);
+                          const ALLOWED_NAV_TABS: MobileNavKey[] = [
+                            'dashboard',
+                            'attendance',
+                            'employees',
+                            'doctor-availability',
+                            'rosters',
+                            'leave',
+                            'camps',
+                            'payroll',
+                            'circulars',
+                            'messages',
+                          ];
+                          const targetTab = ALLOWED_NAV_TABS.includes(circ.deepLink as MobileNavKey)
+                            ? (circ.deepLink as MobileNavKey)
+                            : 'circulars';
+                          setCurrentTab(targetTab);
                         }}
                       />
                     )}

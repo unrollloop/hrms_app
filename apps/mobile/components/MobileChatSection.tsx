@@ -343,21 +343,25 @@ export const MobileChatSection: React.FC<MobileChatSectionProps> = ({
           Individual authentication required. Real-time sync supports Android phones, tablets, Chromebooks &amp; iOS.
         </Text>
 
-        <Text style={styles.fieldLabel}>Gateway Endpoint</Text>
-        <View style={styles.endpointRow}>
-          {[
-            { label: 'Local API', url: Platform.OS === 'android' ? 'http://10.0.2.2:8787' : 'http://localhost:8787' },
-            { label: 'Production Cloud', url: 'https://minihrms.unrollloop.com' },
-          ].map(opt => (
-            <TouchableOpacity
-              key={opt.label}
-              style={[styles.chip, apiBaseUrl === opt.url && styles.chipActive]}
-              onPress={() => setApiBaseUrl(opt.url)}
-            >
-              <Text style={[styles.chipText, apiBaseUrl === opt.url && styles.chipTextActive]}>{opt.label}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+        {__DEV__ && (
+          <>
+            <Text style={styles.fieldLabel}>Gateway Endpoint (Dev Only)</Text>
+            <View style={styles.endpointRow}>
+              {[
+                { label: 'Local API', url: Platform.OS === 'android' ? 'http://10.0.2.2:8787' : 'http://localhost:8787' },
+                { label: 'Production Cloud', url: 'https://minihrms.unrollloop.com' },
+              ].map(opt => (
+                <TouchableOpacity
+                  key={opt.label}
+                  style={[styles.chip, apiBaseUrl === opt.url && styles.chipActive]}
+                  onPress={() => setApiBaseUrl(opt.url)}
+                >
+                  <Text style={[styles.chipText, apiBaseUrl === opt.url && styles.chipTextActive]}>{opt.label}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </>
+        )}
 
         <Text style={styles.fieldLabel}>Staff Email</Text>
         <TextInput
@@ -366,7 +370,7 @@ export const MobileChatSection: React.FC<MobileChatSectionProps> = ({
           onChangeText={setLoginEmail}
           autoCapitalize="none"
           keyboardType="email-address"
-          placeholder="krishna@prasadnetralaya.com"
+          placeholder="staff@prasadnetralaya.org"
         />
 
         <Text style={styles.fieldLabel}>Password</Text>
@@ -377,25 +381,6 @@ export const MobileChatSection: React.FC<MobileChatSectionProps> = ({
           secureTextEntry
           placeholder="••••••••"
         />
-
-        <View style={styles.quickPillsRow}>
-          {[
-            { label: 'Dr. Krishna', email: 'krishna@prasadnetralaya.com' },
-            { label: 'Nurse Deepa', email: 'deepa@prasadnetralaya.com' },
-            { label: 'External (Meera)', email: 'dr.meera@externaleye.org' },
-          ].map(p => (
-            <TouchableOpacity
-              key={p.label}
-              style={styles.quickPill}
-              onPress={() => {
-                setLoginEmail(p.email);
-                setLoginPassword('Password@123');
-              }}
-            >
-              <Text style={styles.quickPillText}>{p.label}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
 
         <TouchableOpacity style={styles.primaryBtn} onPress={handleLogin} disabled={loggingIn}>
           {loggingIn ? (
@@ -458,7 +443,13 @@ export const MobileChatSection: React.FC<MobileChatSectionProps> = ({
         </TouchableOpacity>
         <TouchableOpacity
           style={[styles.smallBtn, { backgroundColor: '#FEE2E2' }]}
-          onPress={() => {
+          onPress={async () => {
+            if (authToken) {
+              await fetch(`${apiBaseUrl}/api/v1/auth/logout`, {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${authToken}` },
+              }).catch(() => {});
+            }
             setAuthToken(null);
             setSessionUser(null);
             setActiveConvId(null);

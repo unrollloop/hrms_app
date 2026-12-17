@@ -1,0 +1,45 @@
+{
+  "name": "@minihrms/app-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.js",
+  "scripts": {
+    "start": "expo start",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
+    "web": "expo start --web",
+    "export:web": "expo export -p web",
+    "export:ios": "expo export -p ios",
+    "export:android": "expo export -p android",
+    "export:all": "expo export -p all",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@expo/metro-runtime": "~3.2.3",
+    "@expo/vector-icons": "^14.0.3",
+    "@minihrms/api-client": "workspace:*",
+    "@minihrms/doctor-availability": "workspace:*",
+    "@minihrms/geofencing": "workspace:*",
+    "@minihrms/payroll": "workspace:*",
+    "@minihrms/types": "workspace:*",
+    "@react-native/assets-registry": "0.74.83",
+    "expo": "~51.0.0",
+    "expo-asset": "~10.0.10",
+    "expo-camera": "~15.0.0",
+    "expo-constants": "~16.0.0",
+    "expo-location": "~17.0.0",
+    "expo-splash-screen": "~0.27.7",
+    "expo-status-bar": "~1.12.1",
+    "react": "18.2.0",
+    "react-native": "0.74.1",
+    "react-native-safe-area-context": "4.10.1",
+    "react-native-screens": "~3.31.1",
+    "react-native-web": "~0.19.10"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.29.13",
+    "@babel/runtime": "^7.29.14",
+    "@types/react": "~18.2.45",
+    "typescript": "^5.4.5"
+  }
+}

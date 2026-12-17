@@ -1,0 +1,15 @@
+{
+  "name": "prasad-netralaya-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Prasad Netralaya — Android Mobile App",
+  "packageManager": "pnpm@9.15.9",
+  "scripts": {
+    "dev:mobile": "pnpm --filter @minihrms/app-mobile start",
+    "typecheck": "pnpm --filter @minihrms/app-mobile run typecheck",
+    "export:android": "pnpm --filter @minihrms/app-mobile export:android"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.5"
+  }
+}

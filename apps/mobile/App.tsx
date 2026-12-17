@@ -1,0 +1,2268 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Animated,
+  BackHandler,
+  DrawerLayoutAndroid,
+  Easing,
+  Image,
+  Modal,
+  NativeModules,
+  PermissionsAndroid,
+  Platform,
+  Pressable,
+  RefreshControl,
+  SafeAreaView,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  ToastAndroid,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import Constants from 'expo-constants';
+import * as Location from 'expo-location';
+import * as SplashScreen from 'expo-splash-screen';
+import { CameraView, useCameraPermissions } from 'expo-camera';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { calculateHaversineDistance } from '@minihrms/geofencing';
+import { MobileChatSection } from './components/MobileChatSection';
+import { DeviceSecurityPanel } from './components/DeviceSecurityPanel';
+import {
+  clearMobileSession,
+  getNativeDeviceDetails,
+  loadMobileSession,
+  saveMobileSession,
+  setNativeSecurityBridge,
+} from './components/deviceSecurityClient';
+import {
+  BRAND_NAME,
+  NativeButton,
+  NativeCard,
+  NativeChip,
+  NativeKpiCard,
+  THEME,
+} from './components/NativeUI';
+import {
+  MobileNavKey,
+  SideNavigationDrawer,
+} from './components/SideNavigationDrawer';
+import { AdminModulesSection } from './components/AdminModulesSection';
+import { AttendanceApprovalSection } from './components/AttendanceApprovalSection';
+
+// Keep native splash screen visible until stored session boots
+void SplashScreen.preventAutoHideAsync().catch(() => {});
+
+// Bind native Android Keystore + SharedPreferences + SIM bridge
+setNativeSecurityBridge(NativeModules?.MiniHrmsDeviceSecurity, PermissionsAndroid);
+
+const MOBILE_API_BASE =
+  (Constants.expoConfig?.extra?.apiBaseUrl as string | undefined) ||
+  'https://minihrms.unrollloop.com';
+
+const SCREEN_TITLES: Record<MobileNavKey, string> = {
+  dashboard: 'Workforce Dashboard',
+  attendance: 'Attendance & GPS',
+  rosters: 'Duty Rosters',
+  leave: 'Leave & Comp-Off',
+  payroll: 'Indian Payroll & TDS',
+  camps: 'Medical Camps',
+  'doctor-availability': 'Doctor Availability',
+  circulars: 'Circulars & Notices',
+  messages: 'Chat & Messages',
+  centres: 'Centres & Geofence',
+  employees: 'Staff Directory',
+  'admin-doctors': 'Doctor Directory',
+  'admin-doctor-cabins': 'Doctor Cabins',
+  'device-security': 'Device & SIM Governance',
+  audit: 'Operational Audit Log',
+  settings: 'Organisation Settings',
+};
+
+interface MobileSession {
+  token: string;
+  user: any;
+  person: any;
+  memberships: any[];
+  activeOrganisationId: string;
+  activeMembershipId: string;
+  roles: string[];
+  permissions?: string[];
+}
+
+const showToast = (msg: string) => {
+  if (Platform.OS === 'android') {
+    ToastAndroid.show(msg, ToastAndroid.SHORT);
+  }
+};
+
+export default function App() {
+  const { width } = useWindowDimensions();
+  const isTabletOrDesktop = width >= 768;
+  const drawerRef = useRef<DrawerLayoutAndroid | null>(null);
+  const [fallbackDrawerOpen, setFallbackDrawerOpen] = useState(false);
+
+  // Boot & Authentication State
+  const [appReady, setAppReady] = useState(false);
+  const [session, setSession] = useState<MobileSession | null>(null);
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginAuthMode, setLoginAuthMode] = useState<'email' | 'phone'>('email');
+  const [switcherTrackWidth, setSwitcherTrackWidth] = useState(280);
+  const loginModeAnim = useRef(new Animated.Value(0)).current;
+  const [loginPassword, setLoginPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [loggingIn, setLoggingIn] = useState(false);
+
+  const animateLoginMode = useCallback(
+    (nextMode: 'email' | 'phone') => {
+      setLoginAuthMode(prev => {
+        if (prev === nextMode) return prev;
+        Animated.spring(loginModeAnim, {
+          toValue: nextMode === 'phone' ? 1 : 0,
+          friction: 7,
+          tension: 70,
+          useNativeDriver: true,
+        }).start();
+        return nextMode;
+      });
+    },
+    [loginModeAnim]
+  );
+
+  const handleLoginIdentifierChange = (val: string) => {
+    setLoginEmail(val);
+    const trimmed = val.trim();
+    if (!trimmed) return;
+    if (/[a-zA-Z@]/.test(trimmed)) {
+      animateLoginMode('email');
+    } else if (/^[\+\d][\d\s().-]*$/.test(trimmed)) {
+      animateLoginMode('phone');
+    }
+  };
+
+  // Side Drawer Navigation
+  const [currentTab, setCurrentTab] = useState<MobileNavKey>('dashboard');
+  const [mobileChatUnread, setMobileChatUnread] = useState(0);
+  const [drawerOpenState, setDrawerOpenState] = useState(false);
+
+  // Attendance, Camera Selfie & Device Security
+  const [boundDeviceCtx, setBoundDeviceCtx] = useState<any>(null);
+  const [deviceOwnerMismatch, setDeviceOwnerMismatch] = useState<string | null>(null);
+  const [attendanceStatus, setAttendanceStatus] = useState<string>('Not Checked In');
+  const [lastPunchTime, setLastPunchTime] = useState<string | null>(null);
+  const [recentPunches, setRecentPunches] = useState<any[]>([]);
+  const [isPunching, setIsPunching] = useState(false);
+  const [centres, setCentres] = useState<any[]>([]);
+  const [selectedCentreIdx, setSelectedCentreIdx] = useState(0);
+  const [locationCoords, setLocationCoords] = useState<{
+    latitude: number;
+    longitude: number;
+    accuracy: number;
+  } | null>(null);
+  const [locationPermission, setLocationPermission] = useState<string>('checking');
+  const [calculatedDistance, setCalculatedDistance] = useState<number | null>(null);
+
+  // Native Selfie Camera Modal
+  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
+  const cameraRef = useRef<CameraView | null>(null);
+  const [pendingPunchType, setPendingPunchType] = useState<
+    'check_in' | 'break_start' | 'break_end' | 'check_out' | null
+  >(null);
+  const [capturingSelfie, setCapturingSelfie] = useState(false);
+
+  // Live Hospital Data
+  const [staffCount, setStaffCount] = useState<number>(0);
+  const [staffList, setStaffList] = useState<any[]>([]);
+  const [openRegModalTrigger, setOpenRegModalTrigger] = useState(0);
+  const [doctorBoard, setDoctorBoard] = useState<any[]>([]);
+  const [rosterShifts, setRosterShifts] = useState<any[]>([]);
+  const [rosterAssignments, setRosterAssignments] = useState<any[]>([]);
+  const [camps, setCamps] = useState<any[]>([]);
+  const [selectedCampIdx, setSelectedCampIdx] = useState(0);
+  const [campSlots, setCampSlots] = useState<any[]>([]);
+  const [campRegistrations, setCampRegistrations] = useState<any[]>([]);
+  const [campFilter, setCampFilter] = useState<'ALL' | 'checked_in' | 'registered'>('ALL');
+  const [leaveTypes, setLeaveTypes] = useState<any[]>([]);
+  const [leaveBalances, setLeaveBalances] = useState<any[]>([]);
+  const [leaveApps, setLeaveApps] = useState<any[]>([]);
+  const [payslips, setPayslips] = useState<any[]>([]);
+  const [circulars, setCirculars] = useState<any[]>([]);
+  const [syncingData, setSyncingData] = useState(false);
+
+  // Modals
+  const [showApplyLeaveModal, setShowApplyLeaveModal] = useState(false);
+  const [leaveTypeCode, setLeaveTypeCode] = useState('casual_leave');
+  const [leaveDays, setLeaveDays] = useState('1');
+  const [leaveReason, setLeaveReason] = useState('');
+  const [selectedPayslip, setSelectedPayslip] = useState<any>(null);
+
+  // Restore persisted session on launch before hiding native splash screen
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const saved = await loadMobileSession();
+        if (mounted && saved?.token) {
+          setSession(saved);
+        }
+      } finally {
+        if (mounted) {
+          setAppReady(true);
+          void SplashScreen.hideAsync().catch(() => {});
+        }
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const openDrawer = useCallback(() => {
+    if (Platform.OS === 'android' && drawerRef.current) {
+      drawerRef.current.openDrawer();
+      setDrawerOpenState(true);
+    } else {
+      setFallbackDrawerOpen(true);
+    }
+  }, []);
+
+  const closeDrawer = useCallback(() => {
+    if (Platform.OS === 'android' && drawerRef.current) {
+      drawerRef.current.closeDrawer();
+      setDrawerOpenState(false);
+    } else {
+      setFallbackDrawerOpen(false);
+    }
+  }, []);
+
+  // Android Hardware Back Button handling
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (drawerOpenState || fallbackDrawerOpen) {
+        closeDrawer();
+        return true;
+      }
+      if (pendingPunchType) {
+        setPendingPunchType(null);
+        return true;
+      }
+      if (showApplyLeaveModal) {
+        setShowApplyLeaveModal(false);
+        return true;
+      }
+      if (selectedPayslip) {
+        setSelectedPayslip(null);
+        return true;
+      }
+      if (session && currentTab !== 'dashboard') {
+        setCurrentTab('dashboard');
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [
+    drawerOpenState,
+    fallbackDrawerOpen,
+    pendingPunchType,
+    showApplyLeaveModal,
+    selectedPayslip,
+    session,
+    currentTab,
+    closeDrawer,
+  ]);
+
+  const activeOrgId = session?.activeOrganisationId || 'org-prasad-netralaya';
+  const activeMembership =
+    session?.memberships?.find((m: any) => m.organisationId === activeOrgId) ||
+    session?.memberships?.[0] ||
+    null;
+
+  const upperRoles = (session?.roles || []).map((r: string) => r.toUpperCase());
+  const sessionPermissions = Array.isArray(session?.permissions) ? session.permissions : [];
+  const isAdmin =
+    Boolean(session?.user?.isSuperadmin || session?.user?.isPlatformSuperadmin) ||
+    upperRoles.some(
+      r =>
+        r.includes('SUPER ADMIN') ||
+        r.includes('SUPER_ADMIN') ||
+        r.includes('ORGANISATION ADMIN') ||
+        r.includes('DIRECTOR') ||
+        r === 'ADMIN'
+    ) ||
+    sessionPermissions.includes('settings:manage') ||
+    sessionPermissions.includes('org:manage');
+  const isHr =
+    isAdmin ||
+    upperRoles.some(r => r.includes('HR') || r.includes('HUMAN RESOURCE')) ||
+    sessionPermissions.includes('staff:read_all') ||
+    sessionPermissions.includes('staff:write');
+
+  const activeCentre = centres[selectedCentreIdx] || centres[0] || {
+    id: 'centre-prasad-udupi',
+    name: 'Prasad Netralaya Udupi Main Campus',
+    city: 'Udupi',
+    latitude: 13.338978887011029,
+    longitude: 74.74678650894408,
+    geofenceRadiusMeters: 150,
+  };
+
+  const apiFetch = useCallback(
+    async <T,>(path: string, init: RequestInit = {}): Promise<T> => {
+      if (!session?.token) throw new Error('Not authenticated');
+      const res = await fetch(`${MOBILE_API_BASE}${path}`, {
+        ...init,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.token}`,
+          'X-Organisation-ID': activeOrgId,
+          ...(init.headers || {}),
+        },
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json.error || `Request failed (${res.status})`);
+      }
+      return json as T;
+    },
+    [session?.token, activeOrgId]
+  );
+
+  // Unified Sign-In (Email or Phone) + Keystore-Encrypted SharedPreferences Persistence
+  const handleLogin = async () => {
+    const cleanIdentifier = loginEmail.trim();
+    if (!cleanIdentifier || !loginPassword) {
+      Alert.alert('Credentials Required', 'Please enter your registered email or mobile number and password.');
+      return;
+    }
+    setLoggingIn(true);
+    try {
+      const res = await fetch(`${MOBILE_API_BASE}/api/v1/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          identifier: cleanIdentifier,
+          ...(loginAuthMode === 'phone' ? { phone: cleanIdentifier } : { email: cleanIdentifier }),
+          password: loginPassword,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Authentication failed');
+      const nextSession: MobileSession = {
+        token: data.token,
+        user: data.user,
+        person: data.person,
+        memberships: data.memberships || [],
+        activeOrganisationId:
+          data.activeOrganisationId || data.memberships?.[0]?.organisationId || 'org-prasad-netralaya',
+        activeMembershipId: data.activeMembershipId || data.memberships?.[0]?.id || '',
+        roles: data.roles || [],
+        permissions: data.permissions || [],
+      };
+      setSession(nextSession);
+      await saveMobileSession(nextSession);
+      showToast(`Signed in to ${BRAND_NAME}`);
+    } catch (err: any) {
+      Alert.alert('Sign-In Failed', err?.message || 'Unable to connect to Prasad Netralaya server.');
+    } finally {
+      setLoggingIn(false);
+    }
+  };
+
+  const handleSignOut = () => {
+    Alert.alert('Sign Out', `Sign out of ${BRAND_NAME}?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Sign Out',
+        style: 'destructive',
+        onPress: async () => {
+          await clearMobileSession();
+          setSession(null);
+          setBoundDeviceCtx(null);
+          setCurrentTab('dashboard');
+          showToast('Signed out');
+        },
+      },
+    ]);
+  };
+
+  const handleSwitchOrg = async () => {
+    if (!session || (session.memberships || []).length <= 1) {
+      Alert.alert(BRAND_NAME, 'Your account is linked to a single active hospital organisation.');
+      return;
+    }
+    const orgs = session.memberships;
+    const currentIdx = orgs.findIndex((m: any) => m.organisationId === activeOrgId);
+    const nextOrg = orgs[(currentIdx + 1) % orgs.length];
+    try {
+      const data = await apiFetch<any>('/api/v1/auth/switch-org', {
+        method: 'POST',
+        body: JSON.stringify({ organisationId: nextOrg.organisationId }),
+      });
+      const updatedSession: MobileSession = {
+        ...session,
+        token: data.token || session.token,
+        activeOrganisationId: nextOrg.organisationId,
+        activeMembershipId: nextOrg.id,
+        roles: data.roles || session.roles,
+        permissions: data.permissions || session.permissions || [],
+      };
+      setSession(updatedSession);
+      await saveMobileSession(updatedSession);
+      setSelectedCentreIdx(0);
+      setSelectedCampIdx(0);
+      showToast(`Switched to ${nextOrg.organisationName || nextOrg.organisationId}`);
+    } catch (err: any) {
+      Alert.alert('Switch Org Failed', err?.message || 'Unable to switch organisation');
+    }
+  };
+
+  // Load live module data
+  const syncLiveModules = useCallback(
+    async (notifyUser = false) => {
+      if (!session?.token || !activeOrgId) return;
+      setSyncingData(true);
+      try {
+        const [
+          centresRes,
+          attStatusRes,
+          attEventsRes,
+          staffRes,
+          boardRes,
+          shiftsRes,
+          assignRes,
+          campsRes,
+          leaveTypesRes,
+          leaveBalRes,
+          leaveAppRes,
+          mySlipsRes,
+          allSlipsRes,
+          notifRes,
+        ] = await Promise.all([
+          apiFetch<any[]>('/api/v1/centres').catch(() => []),
+          apiFetch<any>('/api/v1/attendance/status/me').catch(() => null),
+          apiFetch<any[]>('/api/v1/attendance/events').catch(() => []),
+          apiFetch<any[]>('/api/v1/staff').catch(() => []),
+          apiFetch<any[]>('/api/v1/doctor-status/board').catch(() => []),
+          apiFetch<any[]>('/api/v1/roster/shifts').catch(() => []),
+          apiFetch<any[]>('/api/v1/roster/assignments').catch(() => []),
+          apiFetch<any[]>('/api/v1/camps').catch(() => []),
+          apiFetch<any[]>('/api/v1/leave/types').catch(() => []),
+          apiFetch<any[]>('/api/v1/leave/balances').catch(() => []),
+          apiFetch<any[]>('/api/v1/leave/applications').catch(() => []),
+          apiFetch<any[]>('/api/v1/payroll/my-slips').catch(() => []),
+          apiFetch<any[]>('/api/v1/payroll/payslips').catch(() => []),
+          apiFetch<any[]>('/api/v1/notifications').catch(() => []),
+        ]);
+
+        setCentres(Array.isArray(centresRes) ? centresRes : []);
+        setRecentPunches(Array.isArray(attEventsRes) ? attEventsRes : []);
+        const validStaff = Array.isArray(staffRes) ? staffRes : [];
+        setStaffList(validStaff);
+        setStaffCount(validStaff.length);
+
+        if (attStatusRes?.lastEventType) {
+          const map: Record<string, string> = {
+            check_in: 'Punched In (Active On Duty)',
+            break_end: 'Punched In (Active On Duty)',
+            break_start: 'On Break',
+            check_out: 'Checked Out',
+          };
+          setAttendanceStatus(map[attStatusRes.lastEventType] || 'Not Checked In');
+          if (attStatusRes.lastPunchAt) {
+            setLastPunchTime(
+              new Date(attStatusRes.lastPunchAt).toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+              })
+            );
+          }
+        } else {
+          setAttendanceStatus('Not Checked In');
+        }
+
+        setDoctorBoard(Array.isArray(boardRes) ? boardRes : []);
+        setRosterShifts(Array.isArray(shiftsRes) ? shiftsRes : []);
+        setRosterAssignments(Array.isArray(assignRes) ? assignRes : []);
+
+        const campsList = Array.isArray(campsRes) ? campsRes : [];
+        setCamps(campsList);
+        if (campsList.length > 0) {
+          const c = campsList[Math.min(selectedCampIdx, campsList.length - 1)];
+          const [slotsRes, regsRes] = await Promise.all([
+            apiFetch<any[]>(`/api/v1/camps/${c.id}/slots`).catch(() => []),
+            apiFetch<any[]>(`/api/v1/camps/${c.id}/registrations`).catch(() => []),
+          ]);
+          setCampSlots(Array.isArray(slotsRes) ? slotsRes : []);
+          setCampRegistrations(Array.isArray(regsRes) ? regsRes : []);
+        } else {
+          setCampSlots([]);
+          setCampRegistrations([]);
+        }
+
+        setLeaveTypes(Array.isArray(leaveTypesRes) ? leaveTypesRes : []);
+        setLeaveBalances(Array.isArray(leaveBalRes) ? leaveBalRes : []);
+        setLeaveApps(Array.isArray(leaveAppRes) ? leaveAppRes : []);
+        const combinedSlips =
+          Array.isArray(mySlipsRes) && mySlipsRes.length > 0
+            ? mySlipsRes
+            : Array.isArray(allSlipsRes)
+            ? allSlipsRes
+            : [];
+        setPayslips(combinedSlips);
+        setCirculars(Array.isArray(notifRes) ? notifRes : []);
+
+        if (notifyUser) showToast('Live hospital data synced');
+      } finally {
+        setSyncingData(false);
+      }
+    },
+    [session?.token, activeOrgId, selectedCampIdx, apiFetch]
+  );
+
+  useEffect(() => {
+    void syncLiveModules(false);
+  }, [syncLiveModules]);
+
+  // Refresh live permissions & roles from /api/v1/auth/me whenever authenticated/org changes
+  useEffect(() => {
+    if (!session?.token || !activeOrgId) return;
+    let cancelled = false;
+    apiFetch<any>('/api/v1/auth/me')
+      .then(res => {
+        if (cancelled || !res?.orgContext) return;
+        const nextRoles = Array.isArray(res.orgContext.roles) ? res.orgContext.roles : session.roles;
+        const nextPerms = Array.isArray(res.orgContext.permissions) ? res.orgContext.permissions : (session.permissions || []);
+        setSession(prev => {
+          if (!prev) return prev;
+          const unchanged =
+            JSON.stringify(prev.roles || []) === JSON.stringify(nextRoles) &&
+            JSON.stringify(prev.permissions || []) === JSON.stringify(nextPerms);
+          if (unchanged) return prev;
+          const updated = { ...prev, roles: nextRoles, permissions: nextPerms };
+          void saveMobileSession(updated);
+          return updated;
+        });
+      })
+      .catch(() => {});
+
+    getNativeDeviceDetails(Platform.OS === 'ios' ? 'ios' : 'android')
+      .then(details =>
+        apiFetch<any>(
+          `/api/v1/device-security/ownership?installationId=${encodeURIComponent(details.installationId)}`
+        )
+      )
+      .then(ownRes => {
+        if (cancelled) return;
+        if (ownRes?.ownedByOtherAccount) {
+          setDeviceOwnerMismatch(
+            ownRes.error ||
+              'Account does not match with the registered device owner. Attendance module is disabled.'
+          );
+          setBoundDeviceCtx(null);
+        } else {
+          setDeviceOwnerMismatch(null);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.token, activeOrgId, apiFetch]);
+
+  // Native Hardware GPS Acquisition
+  const refreshLocation = useCallback(async () => {
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      setLocationPermission(status);
+      if (status !== 'granted') return null;
+
+      const loc = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.High,
+      });
+      const coords = {
+        latitude: loc.coords.latitude,
+        longitude: loc.coords.longitude,
+        accuracy: Math.round(loc.coords.accuracy || 10),
+      };
+      setLocationCoords(coords);
+
+      if (activeCentre?.latitude && activeCentre?.longitude) {
+        const dist = calculateHaversineDistance(
+          coords.latitude,
+          coords.longitude,
+          Number(activeCentre.latitude),
+          Number(activeCentre.longitude)
+        );
+        setCalculatedDistance(Math.round(dist));
+      }
+      return coords;
+    } catch {
+      setLocationPermission('denied');
+      return null;
+    }
+  }, [activeCentre?.latitude, activeCentre?.longitude]);
+
+  useEffect(() => {
+    void refreshLocation();
+  }, [refreshLocation]);
+
+  const radiusMeters = Number(activeCentre?.geofenceRadiusMeters || 150);
+  const isInsideGeofence = calculatedDistance !== null && calculatedDistance <= radiusMeters + 30;
+
+  // Signed Attendance Punch + Live Selfie Capture
+  const handleInitiatePunch = async (
+    type: 'check_in' | 'break_start' | 'break_end' | 'check_out'
+  ) => {
+    if (deviceOwnerMismatch) {
+      Alert.alert('Attendance Module Disabled', deviceOwnerMismatch);
+      return;
+    }
+    if (!boundDeviceCtx) {
+      Alert.alert(
+        'Device Binding Required',
+        'Register and verify this Android device via OTP in the Device & SIM card above before marking attendance.'
+      );
+      return;
+    }
+    const perm = cameraPermission?.granted
+      ? cameraPermission
+      : await requestCameraPermission().catch(() => null);
+    if (perm?.granted) {
+      setPendingPunchType(type);
+      return;
+    }
+    await executeFinalPunch(type, undefined);
+  };
+
+  const handleCaptureSelfieAndPunch = async () => {
+    if (!pendingPunchType) return;
+    setCapturingSelfie(true);
+    try {
+      let selfieBase64: string | undefined;
+      if (cameraRef.current) {
+        const photo = await cameraRef.current.takePictureAsync({
+          quality: 0.35,
+          base64: true,
+        });
+        if (photo?.base64) {
+          selfieBase64 = `data:image/jpeg;base64,${photo.base64.slice(0, 120000)}`;
+        }
+      }
+      const punchType = pendingPunchType;
+      setPendingPunchType(null);
+      await executeFinalPunch(punchType, selfieBase64);
+    } catch (err: any) {
+      Alert.alert('Camera Error', err?.message || 'Unable to capture verification selfie.');
+    } finally {
+      setCapturingSelfie(false);
+    }
+  };
+
+  const executeFinalPunch = async (
+    type: 'check_in' | 'break_start' | 'break_end' | 'check_out',
+    selfieBase64?: string
+  ) => {
+    setIsPunching(true);
+    try {
+      const freshCoords = (await refreshLocation()) || locationCoords;
+      if (!freshCoords) {
+        throw new Error('Genuine device GPS coordinates are required for attendance verification.');
+      }
+      const punchRes = await boundDeviceCtx.executeSignedPunch({
+        eventType: type,
+        latitude: freshCoords.latitude,
+        longitude: freshCoords.longitude,
+        accuracy: freshCoords.accuracy,
+        selfieBase64,
+      });
+      const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      setLastPunchTime(timeStr);
+      if (type === 'check_in' || type === 'break_end') {
+        setAttendanceStatus('Punched In (Active On Duty)');
+      } else if (type === 'break_start') {
+        setAttendanceStatus('On Break');
+      } else if (type === 'check_out') {
+        setAttendanceStatus('Checked Out');
+      }
+      Alert.alert(
+        'Signed Attendance Verified',
+        `Android Keystore & GPS verified at ${activeCentre.name}.\nDistance: ${punchRes.calculatedDistance ?? calculatedDistance ?? 0}m • Status: ${punchRes.status}\nTime: ${timeStr} IST`
+      );
+      await syncLiveModules(false);
+    } catch (err: any) {
+      Alert.alert(
+        'Attendance Verification Blocked',
+        err?.message || 'Device verification, geofence, or SIM continuity check failed.'
+      );
+    } finally {
+      setIsPunching(false);
+    }
+  };
+
+  const handleUpdateDoctorAvailability = async (doc: any, nextStatus: string) => {
+    try {
+      await apiFetch('/api/v1/doctor-status/update', {
+        method: 'POST',
+        body: JSON.stringify({
+          targetDoctorMembershipId: doc.membershipId,
+          status: nextStatus,
+          cabinNumber: doc.cabinNumber || 'Cabin 101',
+        }),
+      });
+      showToast(`${doc.doctorName} -> ${nextStatus.replace(/_/g, ' ')}`);
+      await syncLiveModules(false);
+    } catch (err: any) {
+      Alert.alert('Update Denied', err?.message || 'Not authorised to update doctor status.');
+    }
+  };
+
+  const handleToggleCampCheckIn = async (reg: any) => {
+    const nextStatus = reg.status === 'checked_in' ? 'registered' : 'checked_in';
+    try {
+      await apiFetch(`/api/v1/camps/registrations/${reg.id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      showToast(nextStatus === 'checked_in' ? 'Patient marked arrived' : 'Check-in reverted');
+      await syncLiveModules(false);
+    } catch (err: any) {
+      Alert.alert('Check-In Error', err?.message || 'Could not update camp registration');
+    }
+  };
+
+  const handleApplyLeave = async () => {
+    if (!leaveReason.trim()) {
+      Alert.alert('Required Field', 'Please enter a reason for your leave application.');
+      return;
+    }
+    const days = Math.max(0.5, parseFloat(leaveDays) || 1);
+    const today = new Date().toISOString().slice(0, 10);
+    try {
+      await apiFetch('/api/v1/leave/applications', {
+        method: 'POST',
+        body: JSON.stringify({
+          leaveTypeCode,
+          startDate: today,
+          endDate: today,
+          totalDays: days,
+          reason: leaveReason.trim(),
+        }),
+      });
+      setShowApplyLeaveModal(false);
+      setLeaveReason('');
+      showToast('Leave application submitted');
+      await syncLiveModules(false);
+    } catch (err: any) {
+      Alert.alert('Leave Error', err?.message || 'Failed to apply for leave');
+    }
+  };
+
+  const handleLeaveDecision = (appItem: any, decision: 'approve' | 'reject') => {
+    Alert.alert(
+      `${decision === 'approve' ? 'Approve' : 'Reject'} Leave`,
+      `${decision === 'approve' ? 'Approve' : 'Reject'} ${appItem.totalDays}d leave for ${appItem.employeeName || 'staff'}?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: decision === 'approve' ? 'Approve' : 'Reject',
+          style: decision === 'reject' ? 'destructive' : 'default',
+          onPress: async () => {
+            try {
+              await apiFetch(`/api/v1/leave/applications/${appItem.id}/${decision}`, {
+                method: 'POST',
+                body: JSON.stringify({ reason: `Reviewed via Prasad Netralaya Android` }),
+              });
+              showToast(`Leave ${decision}d`);
+              await syncLiveModules(false);
+            } catch (err: any) {
+              Alert.alert('Action Denied', err?.message || 'Unable to process leave decision');
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  if (!appReady) {
+    return null;
+  }
+
+  const displayUserName = session
+    ? `${session.person?.firstName || ''} ${session.person?.lastName || ''}`.trim() ||
+      session.user?.email
+    : `${BRAND_NAME} Staff`;
+  const orgDisplayName = activeMembership?.organisationName || BRAND_NAME;
+  const userRoleLabel = session ? (session.roles || ['Staff']).join(', ') : 'Staff';
+
+  // SIGN-IN SCREEN (GLASSMORPHIC ADAPTIVE EMAIL / PHONE UI)
+  if (!session) {
+    const isPhone = loginAuthMode === 'phone';
+    const thumbWidth = Math.max(100, (switcherTrackWidth - 8) / 2);
+    const thumbTranslateX = loginModeAnim.interpolate({
+      inputRange: [0, 1],
+      outputRange: [0, thumbWidth],
+    });
+    const badgeScale = loginModeAnim.interpolate({
+      inputRange: [0, 0.5, 1],
+      outputRange: [1, 1.12, 1],
+    });
+
+    return (
+      <SafeAreaView style={styles.loginSafeArea}>
+        <StatusBar barStyle="light-content" backgroundColor="#070D1F" />
+        <ScrollView contentContainerStyle={styles.loginScroll} keyboardShouldPersistTaps="handled">
+          <View style={styles.loginHero}>
+            <Image
+              source={require('./assets/icon.png')}
+              style={styles.loginLogo}
+              resizeMode="contain"
+            />
+            <Text style={styles.loginBrandTitle}>{BRAND_NAME}</Text>
+            <Text style={styles.loginBrandSub}>Android Native Workforce & Hospital OS</Text>
+          </View>
+
+          <View
+            style={[
+              styles.loginGlassCard,
+              isPhone
+                ? { borderColor: 'rgba(52, 211, 153, 0.45)' }
+                : { borderColor: 'rgba(165, 180, 252, 0.28)' },
+            ]}
+          >
+            <Text style={styles.loginHeading}>Workforce Sign-In</Text>
+            <Text style={styles.loginHelper}>
+              Enter your registered email or mobile number — the login mode adapts automatically as you type.
+            </Text>
+
+            {/* Sliding Glass Mode Switcher */}
+            <View
+              style={styles.modeSwitcherTrack}
+              onLayout={e => setSwitcherTrackWidth(e.nativeEvent.layout.width)}
+            >
+              <Animated.View
+                style={[
+                  styles.modeSwitcherThumb,
+                  {
+                    width: thumbWidth,
+                    backgroundColor: isPhone ? '#10B981' : '#4F46E5',
+                    transform: [{ translateX: thumbTranslateX }],
+                  },
+                ]}
+              />
+              <Pressable
+                style={styles.modeSwitcherBtn}
+                onPress={() => {
+                  animateLoginMode('email');
+                  if (/^\+?[\d\s().-]+$/.test(loginEmail.trim())) setLoginEmail('');
+                }}
+              >
+                <MaterialCommunityIcons
+                  name="email-outline"
+                  size={15}
+                  color={!isPhone ? '#FFFFFF' : '#94A3B8'}
+                />
+                <Text style={[styles.modeSwitcherText, !isPhone && styles.modeSwitcherTextActive]}>
+                  Email ID
+                </Text>
+              </Pressable>
+              <Pressable
+                style={styles.modeSwitcherBtn}
+                onPress={() => {
+                  animateLoginMode('phone');
+                  if (/[a-zA-Z@]/.test(loginEmail)) setLoginEmail('');
+                }}
+              >
+                <MaterialCommunityIcons
+                  name="cellphone"
+                  size={15}
+                  color={isPhone ? '#FFFFFF' : '#94A3B8'}
+                />
+                <Text style={[styles.modeSwitcherText, isPhone && styles.modeSwitcherTextActive]}>
+                  Phone Number
+                </Text>
+              </Pressable>
+            </View>
+
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
+              <Text style={styles.loginGlassLabel}>
+                {isPhone ? 'Registered Mobile (E.164)' : 'Official Email or Phone'}
+              </Text>
+              <View
+                style={[
+                  styles.modeBadgePill,
+                  isPhone
+                    ? { backgroundColor: 'rgba(16,185,129,0.18)', borderColor: 'rgba(52,211,153,0.4)' }
+                    : { backgroundColor: 'rgba(99,102,241,0.18)', borderColor: 'rgba(129,140,248,0.4)' },
+                ]}
+              >
+                <Text style={{ fontSize: 10, fontWeight: '800', color: isPhone ? '#6EE7B7' : '#A5B4FC' }}>
+                  {isPhone ? 'Phone Mode' : 'Email Mode'}
+                </Text>
+              </View>
+            </View>
+
+            <View
+              style={[
+                styles.loginGlassInputRow,
+                isPhone
+                  ? { borderColor: 'rgba(52, 211, 153, 0.45)' }
+                  : { borderColor: 'rgba(255, 255, 255, 0.2)' },
+              ]}
+            >
+              <Animated.View
+                style={[
+                  styles.loginIconBadge,
+                  {
+                    backgroundColor: isPhone ? 'rgba(16,185,129,0.2)' : 'rgba(99,102,241,0.22)',
+                    transform: [{ scale: badgeScale }],
+                  },
+                ]}
+              >
+                <MaterialCommunityIcons
+                  name={isPhone ? 'cellphone' : 'email-outline'}
+                  size={18}
+                  color={isPhone ? '#34D399' : '#A5B4FC'}
+                />
+              </Animated.View>
+              <TextInput
+                value={loginEmail}
+                onChangeText={handleLoginIdentifierChange}
+                placeholder={isPhone ? '+91 98450 12345' : 'doctor@hospital.org or +91...'}
+                placeholderTextColor="#94A3B8"
+                autoCapitalize="none"
+                keyboardType={isPhone ? 'phone-pad' : 'email-address'}
+                style={styles.loginGlassInputField}
+              />
+            </View>
+
+            <Text style={styles.loginGlassLabel}>Password</Text>
+            <View style={styles.loginGlassInputRow}>
+              <View style={[styles.loginIconBadge, { backgroundColor: 'rgba(255,255,255,0.1)' }]}>
+                <MaterialCommunityIcons name="lock-outline" size={18} color="#CBD5E1" />
+              </View>
+              <TextInput
+                value={loginPassword}
+                onChangeText={setLoginPassword}
+                placeholder="Enter password"
+                placeholderTextColor="#94A3B8"
+                secureTextEntry={!showPassword}
+                style={styles.loginGlassInputField}
+              />
+              <Pressable
+                onPress={() => setShowPassword(p => !p)}
+                android_ripple={{ color: 'rgba(255,255,255,0.2)', borderless: true }}
+                style={{ padding: 4 }}
+              >
+                <MaterialCommunityIcons
+                  name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                  size={20}
+                  color="#94A3B8"
+                />
+              </Pressable>
+            </View>
+
+            <View style={{ marginTop: 10 }}>
+              <NativeButton
+                label={isPhone ? `Sign In with Phone` : `Sign In to ${BRAND_NAME}`}
+                icon={isPhone ? 'cellphone-check' : 'login'}
+                loading={loggingIn}
+                onPress={() => void handleLogin()}
+              />
+            </View>
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
+  // Dashboard Metrics computed from live endpoints
+  const verifiedPunchesCount = recentPunches.filter(
+    p => p.status === 'verified' || p.status === 'exception_approved'
+  ).length;
+  const geofenceRate =
+    recentPunches.length > 0
+      ? Math.round((verifiedPunchesCount / recentPunches.length) * 100)
+      : centres.length > 0
+      ? 100
+      : 0;
+  const isAdminSection =
+    currentTab === 'centres' ||
+    currentTab === 'employees' ||
+    currentTab === 'admin-doctors' ||
+    currentTab === 'admin-doctor-cabins' ||
+    currentTab === 'device-security' ||
+    currentTab === 'audit' ||
+    currentTab === 'settings';
+
+  const renderDrawer = () => (
+    <SideNavigationDrawer
+      currentTab={currentTab}
+      onSelectTab={setCurrentTab}
+      userName={displayUserName}
+      userRoleLabel={userRoleLabel}
+      orgName={orgDisplayName}
+      isAdmin={isAdmin}
+      isHr={isHr}
+      permissions={sessionPermissions}
+      unreadMessagesCount={mobileChatUnread}
+      hasMultipleOrgs={(session.memberships || []).length > 1}
+      onSwitchOrg={() => void handleSwitchOrg()}
+      onSignOut={handleSignOut}
+      onCloseDrawer={closeDrawer}
+    />
+  );
+
+  const mainContent = (
+    <SafeAreaView style={styles.appSafeArea}>
+      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+
+      {/* Android Material Top AppBar (Matching Web Header Drawer UX natively) */}
+      <View style={styles.appBar}>
+        <Pressable
+          onPress={openDrawer}
+          android_ripple={{ color: 'rgba(79,70,229,0.2)', borderless: true }}
+          style={styles.appBarMenuBtn}
+          accessibilityLabel="Open Navigation Drawer"
+        >
+          <MaterialCommunityIcons name="menu" size={24} color={THEME.text} />
+        </Pressable>
+
+        <Pressable
+          onPress={() => void handleSwitchOrg()}
+          android_ripple={{ color: 'rgba(79,70,229,0.14)' }}
+          style={styles.orgPillBtn}
+        >
+          <MaterialCommunityIcons name="hospital-building" size={16} color={THEME.primary} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.orgPillText} numberOfLines={1}>
+              {orgDisplayName}
+            </Text>
+            <Text style={styles.appBarSubTitle} numberOfLines={1}>
+              {SCREEN_TITLES[currentTab]}
+            </Text>
+          </View>
+          {(session.memberships || []).length > 1 && (
+            <MaterialCommunityIcons name="chevron-down" size={16} color={THEME.textMuted} />
+          )}
+        </Pressable>
+
+        <View style={styles.appBarActions}>
+          <Pressable
+            onPress={() => void syncLiveModules(true)}
+            android_ripple={{ color: 'rgba(79,70,229,0.2)', borderless: true }}
+            style={styles.appBarIconBtn}
+          >
+            {syncingData ? (
+              <ActivityIndicator size="small" color={THEME.primary} />
+            ) : (
+              <MaterialCommunityIcons name="refresh" size={21} color={THEME.primary} />
+            )}
+          </Pressable>
+
+          <Pressable
+            onPress={() => setCurrentTab('circulars')}
+            android_ripple={{ color: 'rgba(79,70,229,0.2)', borderless: true }}
+            style={styles.appBarIconBtn}
+          >
+            <MaterialCommunityIcons name="bell-outline" size={21} color={THEME.text} />
+            {circulars.length > 0 && (
+              <View style={styles.notifDot}>
+                <Text style={styles.notifDotText}>{circulars.length > 9 ? '9+' : circulars.length}</Text>
+              </View>
+            )}
+          </Pressable>
+        </View>
+      </View>
+
+      {/* Main Scrollable Screen Body with Native Pull-to-Refresh */}
+      <ScrollView
+        style={styles.scrollBg}
+        contentContainerStyle={[
+          styles.scrollContent,
+          isTabletOrDesktop && { maxWidth: 920, alignSelf: 'center', width: '100%' },
+        ]}
+        refreshControl={
+          <RefreshControl
+            refreshing={syncingData}
+            onRefresh={() => void syncLiveModules(true)}
+            colors={[THEME.primary, THEME.emerald]}
+          />
+        }
+      >
+        {/* SCREEN: HOSPITAL OVERVIEW / WORKFORCE DASHBOARD */}
+        {currentTab === 'dashboard' && (
+          <View style={styles.sectionStack}>
+            <View style={styles.onlineRow}>
+              <View style={styles.onlinePulseDot} />
+              <Text style={styles.onlineMonoLabel} numberOfLines={1}>
+                {orgDisplayName.toUpperCase()} • ONLINE
+              </Text>
+            </View>
+
+            <Text style={styles.dashHeading}>Workforce Dashboard</Text>
+            <Text style={styles.dashSub}>
+              Welcome back, {displayUserName}. Role: {userRoleLabel}
+            </Text>
+
+            <View style={styles.dashActionRow}>
+              <NativeButton
+                label="Sync Live"
+                icon="refresh"
+                variant="outline"
+                compact
+                loading={syncingData}
+                onPress={() => void syncLiveModules(true)}
+              />
+              <NativeButton
+                label="Mark Attendance"
+                icon="fingerprint"
+                variant="primary"
+                compact
+                onPress={() => setCurrentTab('attendance')}
+              />
+              <NativeButton
+                label="All Modules"
+                icon="menu-open"
+                variant="secondary"
+                compact
+                onPress={openDrawer}
+              />
+            </View>
+
+            {/* KPI Cards Grid matching Web Mobile UI */}
+            <View style={styles.kpiGrid}>
+              <View style={styles.kpiCol}>
+                <NativeKpiCard
+                  title="Active Hospitals"
+                  value={centres.length || 1}
+                  unit="campuses"
+                  subtitle="Normal Range: 1 - 10"
+                  progressPercent={Math.min(100, Math.max(25, centres.length * 25))}
+                  accentColor={THEME.emerald}
+                  icon="hospital-building"
+                  onPress={() => isAdmin && setCurrentTab('centres')}
+                />
+              </View>
+              <View style={styles.kpiCol}>
+                <NativeKpiCard
+                  title="Geofence Verified"
+                  value={`${geofenceRate}%`}
+                  subtitle="Normal Range: 90 - 100%"
+                  progressPercent={geofenceRate}
+                  accentColor={geofenceRate >= 90 ? THEME.emerald : THEME.amber}
+                  icon="map-marker-check"
+                  onPress={() => setCurrentTab('attendance')}
+                />
+              </View>
+              <View style={styles.kpiCol}>
+                <NativeKpiCard
+                  title="Doctors On Line"
+                  value={doctorBoard.length}
+                  unit="consultants"
+                  subtitle="OPD & OT Cabins Live"
+                  progressPercent={Math.min(100, Math.max(30, doctorBoard.length * 18))}
+                  accentColor={THEME.primary}
+                  icon="stethoscope"
+                  onPress={() => setCurrentTab('doctor-availability')}
+                />
+              </View>
+              <View style={styles.kpiCol}>
+                <NativeKpiCard
+                  title="Active Workforce"
+                  value={staffCount}
+                  unit="staff"
+                  subtitle="Directory & Rosters Live"
+                  progressPercent={Math.min(100, Math.max(35, staffCount * 5))}
+                  accentColor={THEME.emeraldDark}
+                  icon="account-group"
+                  onPress={() => (isHr ? setCurrentTab('employees') : setCurrentTab('rosters'))}
+                />
+              </View>
+            </View>
+
+            {/* Quick Access Native Cards */}
+            <NativeCard>
+              <Text style={styles.sectionCardTitle}>QUICK HOSPITAL ACTIONS</Text>
+              <View style={styles.quickGrid}>
+                {[
+                  { tab: 'attendance' as MobileNavKey, label: 'Selfie Check-In', icon: 'camera-account' as const, color: THEME.emeraldDark },
+                  { tab: 'attendance' as MobileNavKey, label: 'Req. Attendance', icon: 'clock-edit-outline' as const, color: '#0F766E', openReg: true },
+                  { tab: 'doctor-availability' as MobileNavKey, label: 'Doctor Cabins', icon: 'doctor' as const, color: THEME.primary },
+                  { tab: 'rosters' as MobileNavKey, label: 'Duty Rosters', icon: 'calendar-clock' as const, color: '#0284C7' },
+                  { tab: 'leave' as MobileNavKey, label: 'Leave & Comp-Off', icon: 'calendar-check' as const, color: '#D97706' },
+                  { tab: 'messages' as MobileNavKey, label: 'Staff Chat', icon: 'message-text' as const, color: '#7C3AED' },
+                ].map(item => (
+                  <View key={item.label} style={styles.quickTileWrap}>
+                    <Pressable
+                      onPress={() => {
+                        setCurrentTab(item.tab);
+                        if ((item as any).openReg) {
+                          setOpenRegModalTrigger(c => c + 1);
+                        }
+                      }}
+                      android_ripple={{ color: 'rgba(79,70,229,0.16)' }}
+                      style={styles.quickTileInner}
+                    >
+                      <View style={[styles.quickIconCircle, { backgroundColor: `${item.color}18` }]}>
+                        <MaterialCommunityIcons name={item.icon} size={22} color={item.color} />
+                      </View>
+                      <Text style={styles.quickTileLabel} numberOfLines={1}>
+                        {item.label}
+                      </Text>
+                    </Pressable>
+                  </View>
+                ))}
+              </View>
+            </NativeCard>
+
+            {/* Live Attendance Activity */}
+            <NativeCard>
+              <View style={styles.cardRowBetween}>
+                <Text style={styles.sectionCardTitle}>RECENT ATTENDANCE PUNCHES</Text>
+                <Text style={styles.badgeSmall}>{recentPunches.length} events</Text>
+              </View>
+              {recentPunches.length === 0 ? (
+                <Text style={styles.mutedText}>No recent punches recorded today.</Text>
+              ) : (
+                recentPunches.slice(0, 5).map((ev, idx) => (
+                  <View key={ev.id || idx} style={styles.punchHistoryRow}>
+                    <MaterialCommunityIcons
+                      name={ev.eventType === 'check_out' ? 'logout' : 'login'}
+                      size={18}
+                      color={ev.status === 'verified' ? THEME.emeraldDark : THEME.amberDark}
+                    />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.punchHistoryTitle}>
+                        {ev.employeeName || displayUserName} • {String(ev.eventType || 'punch').replace(/_/g, ' ')}
+                      </Text>
+                      <Text style={styles.mutedText}>
+                        {ev.recordedAt ? new Date(ev.recordedAt).toLocaleString() : 'Just now'}
+                      </Text>
+                    </View>
+                    <Text style={styles.statusTag}>
+                      {String(ev.status || 'verified').toUpperCase()}
+                    </Text>
+                  </View>
+                ))
+              )}
+            </NativeCard>
+          </View>
+        )}
+
+        {/* SCREEN: ATTENDANCE & HARDWARE DEVICE/SIM SECURITY */}
+        {currentTab === 'attendance' && (
+          <View style={styles.sectionStack}>
+            <DeviceSecurityPanel
+              activeOrgId={activeOrgId}
+              apiBaseUrl={MOBILE_API_BASE}
+              externalAuthToken={session.token}
+              onOwnershipMismatch={setDeviceOwnerMismatch}
+              onBoundReady={setBoundDeviceCtx}
+            />
+
+            {deviceOwnerMismatch ? (
+              <NativeCard style={{ backgroundColor: '#FFF1F2', borderColor: '#FDA4AF' }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                  <MaterialCommunityIcons name="shield-off-outline" size={20} color="#BE123C" />
+                  <Text style={[styles.sectionHeading, { color: '#9F1239' }]}>
+                    Attendance Module Disabled
+                  </Text>
+                </View>
+                <Text style={{ fontSize: 12, color: '#881337', lineHeight: 18 }}>
+                  {deviceOwnerMismatch}
+                </Text>
+              </NativeCard>
+            ) : (
+              <>
+            <NativeCard>
+              <View style={styles.cardRowBetween}>
+                <View style={styles.pillEmerald}>
+                  <View style={styles.onlinePulseDot} />
+                  <Text style={styles.pillEmeraldText}>HARDWARE ATTENDANCE TERMINAL</Text>
+                </View>
+                <Text style={styles.clockText}>
+                  {new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} IST
+                </Text>
+              </View>
+
+              <Text style={styles.sectionHeading}>Duty Presence Status</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginVertical: 8 }}>
+                <View
+                  style={[
+                    styles.presencePill,
+                    attendanceStatus.includes('Punched In')
+                      ? { backgroundColor: THEME.emeraldSoft }
+                      : attendanceStatus.includes('On Break')
+                      ? { backgroundColor: THEME.amberSoft }
+                      : { backgroundColor: '#F1F5F9' },
+                  ]}
+                >
+                  <Text style={styles.presencePillText}>{attendanceStatus}</Text>
+                </View>
+                {lastPunchTime ? <Text style={styles.mutedText}>Last: {lastPunchTime}</Text> : null}
+              </View>
+
+              {centres.length > 1 && (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+                  {centres.map((ct, idx) => (
+                    <NativeChip
+                      key={ct.id}
+                      label={ct.code || ct.name}
+                      active={selectedCentreIdx === idx}
+                      onPress={() => setSelectedCentreIdx(idx)}
+                    />
+                  ))}
+                </View>
+              )}
+
+              <View style={styles.gpsBox}>
+                <View style={styles.cardRowBetween}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <MaterialCommunityIcons name="crosshairs-gps" size={18} color={THEME.primary} />
+                    <Text style={styles.gpsTitle}>Device Hardware GPS</Text>
+                  </View>
+                  <NativeButton
+                    label={locationPermission === 'granted' ? 'Refresh GPS' : 'Grant GPS'}
+                    icon="radar"
+                    variant={locationPermission === 'granted' ? 'secondary' : 'primary'}
+                    compact
+                    onPress={() => void refreshLocation()}
+                  />
+                </View>
+
+                <Text style={styles.gpsCoords}>
+                  {locationCoords
+                    ? `Lat ${locationCoords.latitude.toFixed(5)} • Lon ${locationCoords.longitude.toFixed(5)} • ±${locationCoords.accuracy}m`
+                    : 'Tap Grant GPS to acquire Android fused coordinates...'}
+                </Text>
+
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 }}>
+                  <View
+                    style={{
+                      width: 10,
+                      height: 10,
+                      borderRadius: 5,
+                      backgroundColor: isInsideGeofence ? THEME.emerald : THEME.amber,
+                    }}
+                  />
+                  <Text style={styles.mutedText}>
+                    Distance to {activeCentre.name}:{' '}
+                    <Text style={{ fontWeight: '800', color: THEME.text }}>
+                      {calculatedDistance !== null ? `${calculatedDistance}m` : 'Checking...'}
+                    </Text>{' '}
+                    (Limit {radiusMeters}m)
+                  </Text>
+                </View>
+              </View>
+
+              <View style={{ gap: 10, marginTop: 12 }}>
+                <NativeButton
+                  label="Selfie + Check-In (Signed)"
+                  icon="camera-iris"
+                  variant="emerald"
+                  loading={isPunching}
+                  onPress={() => void handleInitiatePunch('check_in')}
+                />
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <View style={{ flex: 1 }}>
+                    <NativeButton
+                      label={attendanceStatus === 'On Break' ? 'Resume Duty' : 'Break Start'}
+                      icon="coffee-outline"
+                      variant="secondary"
+                      disabled={isPunching}
+                      onPress={() =>
+                        void handleInitiatePunch(
+                          attendanceStatus === 'On Break' ? 'break_end' : 'break_start'
+                        )
+                      }
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <NativeButton
+                      label="Check-Out"
+                      icon="logout"
+                      variant="danger"
+                      disabled={isPunching}
+                      onPress={() => void handleInitiatePunch('check_out')}
+                    />
+                  </View>
+                </View>
+              </View>
+            </NativeCard>
+
+            <AttendanceApprovalSection
+              apiFetch={apiFetch}
+              orgName={orgDisplayName}
+              myMembershipId={activeMembership?.id || session.activeMembershipId}
+              canApprove={isHr || sessionPermissions.includes('attendance:correct') || sessionPermissions.includes('attendance:exception')}
+              employees={staffList}
+              openRequestTrigger={openRegModalTrigger}
+              onChanged={() => syncLiveModules(false)}
+            />
+              </>
+            )}
+          </View>
+        )}
+
+        {/* SCREEN: DOCTOR AVAILABILITY */}
+        {currentTab === 'doctor-availability' && (
+          <View style={styles.sectionStack}>
+            {doctorBoard.length === 0 ? (
+              <NativeCard>
+                <Text style={styles.sectionHeading}>Doctor Availability Board</Text>
+                <Text style={styles.mutedText}>No active doctors found in this organisation.</Text>
+              </NativeCard>
+            ) : (
+              doctorBoard.map(doc => {
+                const isAvailable =
+                  doc.currentStatus === 'available_cabin' ||
+                  doc.currentStatus === 'in_opd' ||
+                  doc.currentStatus === 'in_consultation';
+                return (
+                  <NativeCard key={doc.id || doc.membershipId}>
+                    <View style={styles.cardRowBetween}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.sectionCardTitle}>
+                          {doc.departmentName || doc.speciality || 'CONSULTANT'}
+                        </Text>
+                        <Text style={styles.sectionHeading}>{doc.doctorName}</Text>
+                        <Text style={styles.mutedText}>
+                          {doc.cabinDisplayName || doc.cabinNumber || 'Unassigned Cabin'}
+                        </Text>
+                      </View>
+                      <Switch
+                        value={isAvailable}
+                        onValueChange={val =>
+                          void handleUpdateDoctorAvailability(
+                            doc,
+                            val ? 'available_cabin' : 'stepped_out'
+                          )
+                        }
+                        trackColor={{ false: '#CBD5E1', true: '#A5B4FC' }}
+                        thumbColor={isAvailable ? THEME.primary : '#94A3B8'}
+                      />
+                    </View>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 12 }}>
+                      {[
+                        { code: 'available_cabin', label: 'Available' },
+                        { code: 'in_consultation', label: 'Consulting' },
+                        { code: 'in_ot', label: 'In OT' },
+                        { code: 'in_opd', label: 'In OPD' },
+                        { code: 'stepped_out', label: 'Out' },
+                      ].map(st => (
+                        <NativeChip
+                          key={st.code}
+                          label={st.label}
+                          active={doc.currentStatus === st.code}
+                          onPress={() => void handleUpdateDoctorAvailability(doc, st.code)}
+                        />
+                      ))}
+                    </View>
+                  </NativeCard>
+                );
+              })
+            )}
+          </View>
+        )}
+
+        {/* SCREEN: DUTY ROSTERS */}
+        {currentTab === 'rosters' && (
+          <View style={styles.sectionStack}>
+            <NativeCard>
+              <Text style={styles.sectionCardTitle}>SHIFT TEMPLATES ({rosterShifts.length})</Text>
+              {rosterShifts.length === 0 ? (
+                <Text style={styles.mutedText}>No shift templates configured yet.</Text>
+              ) : (
+                rosterShifts.map(sh => (
+                  <View key={sh.id} style={styles.listRow}>
+                    <View style={styles.codeBadge}>
+                      <Text style={styles.codeBadgeText}>{sh.code}</Text>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.rowTitle}>{sh.name}</Text>
+                      <Text style={styles.mutedText}>
+                        {sh.startTime} – {sh.endTime}
+                      </Text>
+                    </View>
+                    <Text style={styles.statusTag}>{sh.isActive ? 'ACTIVE' : 'OFF'}</Text>
+                  </View>
+                ))
+              )}
+            </NativeCard>
+
+            <NativeCard>
+              <Text style={styles.sectionCardTitle}>PUBLISHED DUTY ASSIGNMENTS ({rosterAssignments.length})</Text>
+              {rosterAssignments.length === 0 ? (
+                <Text style={styles.mutedText}>No duty assignments scheduled yet.</Text>
+              ) : (
+                rosterAssignments.slice(0, 15).map((a: any) => (
+                  <View key={a.id} style={styles.listRow}>
+                    <View style={styles.codeBadge}>
+                      <Text style={styles.codeBadgeText}>{String(a.date || '').slice(5)}</Text>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.rowTitle}>{a.employeeName || a.shiftName || 'Shift'}</Text>
+                      <Text style={styles.mutedText}>{a.shiftCode || a.shiftId}</Text>
+                    </View>
+                    <Text style={styles.statusTag}>{String(a.status || 'scheduled').toUpperCase()}</Text>
+                  </View>
+                ))
+              )}
+            </NativeCard>
+          </View>
+        )}
+
+        {/* SCREEN: MEDICAL CAMPS */}
+        {currentTab === 'camps' && (
+          <View style={styles.sectionStack}>
+            {camps.length === 0 ? (
+              <NativeCard>
+                <Text style={styles.sectionHeading}>Outreach Medical Camps</Text>
+                <Text style={styles.mutedText}>No active outreach camps in this organisation.</Text>
+              </NativeCard>
+            ) : (
+              <>
+                <NativeCard>
+                  <Text style={styles.sectionCardTitle}>LIVE OUTREACH CAMP</Text>
+                  <Text style={styles.sectionHeading}>
+                    {camps[selectedCampIdx]?.title || camps[0]?.title}
+                  </Text>
+                  <Text style={styles.mutedText}>
+                    {camps[selectedCampIdx]?.venueName} • {camps[selectedCampIdx]?.address}
+                  </Text>
+                  <Text style={[styles.mutedText, { color: THEME.primary, fontWeight: '700', marginTop: 4 }]}>
+                    {camps[selectedCampIdx]?.campDate} ({camps[selectedCampIdx]?.startTime} – {camps[selectedCampIdx]?.endTime})
+                  </Text>
+                </NativeCard>
+
+                <NativeCard>
+                  <Text style={styles.sectionCardTitle}>TIME SLOTS ({campSlots.length})</Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 }}>
+                    {campSlots.map(sl => (
+                      <View key={sl.id} style={styles.slotCard}>
+                        <Text style={styles.rowTitle}>{sl.slotTime}</Text>
+                        <Text style={{ fontWeight: '900', color: THEME.primary }}>
+                          {sl.bookedCount}/{sl.maxCapacity}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                </NativeCard>
+
+                <NativeCard>
+                  <Text style={styles.sectionCardTitle}>
+                    PATIENT REGISTRATIONS ({campRegistrations.length})
+                  </Text>
+                  <View style={{ flexDirection: 'row', gap: 8, marginVertical: 8 }}>
+                    {(['ALL', 'checked_in', 'registered'] as const).map(f => (
+                      <NativeChip
+                        key={f}
+                        label={f === 'ALL' ? 'All' : f === 'checked_in' ? 'Arrived' : 'Pending'}
+                        active={campFilter === f}
+                        onPress={() => setCampFilter(f)}
+                      />
+                    ))}
+                  </View>
+                  {campRegistrations
+                    .filter(r => campFilter === 'ALL' || r.status === campFilter)
+                    .map(reg => {
+                      const arrived = reg.status === 'checked_in';
+                      return (
+                        <View key={reg.id} style={styles.campRegBox}>
+                          <View style={styles.cardRowBetween}>
+                            <View style={{ flex: 1 }}>
+                              <Text style={styles.rowTitle}>
+                                #{reg.tokenNumber} • {reg.patientName}
+                              </Text>
+                              <Text style={styles.mutedText}>
+                                {reg.age} Yrs • {reg.gender} • {reg.patientPhone}
+                              </Text>
+                            </View>
+                            <NativeButton
+                              label={arrived ? 'Arrived ✓' : 'Check-In'}
+                              variant={arrived ? 'emerald' : 'primary'}
+                              compact
+                              onPress={() => void handleToggleCampCheckIn(reg)}
+                            />
+                          </View>
+                        </View>
+                      );
+                    })}
+                </NativeCard>
+              </>
+            )}
+          </View>
+        )}
+
+        {/* SCREEN: LEAVE & COMP-OFF */}
+        {currentTab === 'leave' && (
+          <View style={styles.sectionStack}>
+            <NativeCard>
+              <View style={styles.cardRowBetween}>
+                <Text style={styles.sectionCardTitle}>LEAVE BALANCES</Text>
+                <NativeButton
+                  label="Apply Leave"
+                  icon="plus"
+                  compact
+                  onPress={() => setShowApplyLeaveModal(true)}
+                />
+              </View>
+              <View style={styles.kpiGrid}>
+                {leaveBalances.map((b, i) => (
+                  <View key={b.code || i} style={styles.leaveQuotaTile}>
+                    <Text style={styles.leaveQuotaNum}>{b.balanceDays}</Text>
+                    <Text style={styles.rowTitle}>{b.name}</Text>
+                    <Text style={styles.mutedText}>
+                      Used {b.usedDays}/{b.annualQuotaDays}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            </NativeCard>
+
+            <NativeCard>
+              <Text style={styles.sectionCardTitle}>LEAVE APPLICATIONS ({leaveApps.length})</Text>
+              {leaveApps.length === 0 ? (
+                <Text style={styles.mutedText}>No leave applications found.</Text>
+              ) : (
+                leaveApps.map(appItem => (
+                  <View key={appItem.id} style={styles.leaveRowBox}>
+                    <View style={styles.cardRowBetween}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.rowTitle}>
+                          {appItem.employeeName || appItem.leaveTypeCode} ({appItem.totalDays}d)
+                        </Text>
+                        <Text style={styles.mutedText}>
+                          {appItem.startDate} • {appItem.reason}
+                        </Text>
+                      </View>
+                      <Text style={styles.statusTag}>
+                        {String(appItem.status || 'pending').toUpperCase()}
+                      </Text>
+                    </View>
+                    {isHr && String(appItem.status).toLowerCase() === 'pending' && (
+                      <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                        <NativeButton
+                          label="Approve"
+                          icon="check"
+                          variant="emerald"
+                          compact
+                          onPress={() => handleLeaveDecision(appItem, 'approve')}
+                        />
+                        <NativeButton
+                          label="Reject"
+                          icon="close"
+                          variant="danger"
+                          compact
+                          onPress={() => handleLeaveDecision(appItem, 'reject')}
+                        />
+                      </View>
+                    )}
+                  </View>
+                ))
+              )}
+            </NativeCard>
+          </View>
+        )}
+
+        {/* SCREEN: INDIAN PAYROLL & TDS */}
+        {currentTab === 'payroll' && (
+          <View style={styles.sectionStack}>
+            {payslips.length === 0 ? (
+              <NativeCard>
+                <Text style={styles.sectionHeading}>Digital Payslips</Text>
+                <Text style={styles.mutedText}>No released payslips available for this period yet.</Text>
+              </NativeCard>
+            ) : (
+              payslips.map((slip: any, idx: number) => {
+                const rec = slip.record || slip;
+                const netPaise = rec.netPayPaise ?? rec.calculation?.netPayablePaise ?? 0;
+                const grossPaise = rec.grossPaise ?? rec.calculation?.earnings?.totalGrossPaise ?? 0;
+                const dedPaise = rec.deductionsPaise ?? rec.calculation?.deductions?.totalDeductionsPaise ?? 0;
+                return (
+                  <NativeCard key={slip.runId || slip.id || idx}>
+                    <View style={styles.cardRowBetween}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.sectionCardTitle}>INDIAN STATUTORY PAYSLIP</Text>
+                        <Text style={styles.sectionHeading}>{slip.payrollMonth || slip.period}</Text>
+                        <Text style={styles.mutedText}>
+                          {rec.employeeName || displayUserName} ({rec.staffCode || rec.employeeCode || ''})
+                        </Text>
+                      </View>
+                      <NativeButton
+                        label="Details"
+                        icon="file-document-outline"
+                        variant="outline"
+                        compact
+                        onPress={() => setSelectedPayslip({ slip, rec, netPaise, grossPaise, dedPaise })}
+                      />
+                    </View>
+                    <View style={styles.netPayBanner}>
+                      <Text style={styles.netPayCaption}>NET DISBURSABLE TAKE-HOME</Text>
+                      <Text style={styles.netPayValue}>
+                        ₹{Math.round(netPaise / 100).toLocaleString('en-IN')}
+                      </Text>
+                    </View>
+                  </NativeCard>
+                );
+              })
+            )}
+          </View>
+        )}
+
+        {/* SCREEN: CIRCULARS & NOTICES */}
+        {currentTab === 'circulars' && (
+          <View style={styles.sectionStack}>
+            {circulars.length === 0 ? (
+              <NativeCard>
+                <Text style={styles.sectionHeading}>Hospital Circulars</Text>
+                <Text style={styles.mutedText}>No active notices or circulars published.</Text>
+              </NativeCard>
+            ) : (
+              circulars.map(circ => (
+                <NativeCard key={circ.id}>
+                  <View style={styles.cardRowBetween}>
+                    <Text style={styles.sectionCardTitle}>{circ.id}</Text>
+                    <Text style={styles.statusTag}>{String(circ.severity || 'INFO').toUpperCase()}</Text>
+                  </View>
+                  <Text style={styles.sectionHeading}>{circ.title}</Text>
+                  <Text style={styles.mutedText}>{circ.body}</Text>
+                </NativeCard>
+              ))
+            )}
+          </View>
+        )}
+
+        {/* SCREEN: CHAT & MESSAGES */}
+        {currentTab === 'messages' && (
+          <View style={styles.sectionStack}>
+            <MobileChatSection
+              activeOrgId={activeOrgId}
+              isTabletOrDesktop={isTabletOrDesktop}
+              onUnreadCountChange={setMobileChatUnread}
+              apiBaseUrl={MOBILE_API_BASE}
+              externalAuthToken={session.token}
+              externalSessionUser={{
+                id: session.user?.id,
+                email: session.user?.email,
+                fullName: displayUserName,
+              }}
+            />
+          </View>
+        )}
+
+        {/* ADMIN & GOVERNANCE MODULES */}
+        {isAdminSection && (
+          <AdminModulesSection
+            currentTab={currentTab}
+            apiFetch={apiFetch}
+            centres={centres}
+            activeOrgId={activeOrgId}
+            locationCoords={locationCoords}
+            onRefreshParent={() => syncLiveModules(false)}
+          />
+        )}
+      </ScrollView>
+
+      {/* NATIVE CAMERA SELFIE MODAL */}
+      <Modal visible={Boolean(pendingPunchType)} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Live Selfie Verification</Text>
+            <Text style={styles.mutedText}>
+              Align your face inside the frame for your Android Keystore signed punch.
+            </Text>
+            <View style={styles.cameraBox}>
+              <CameraView ref={cameraRef} style={{ flex: 1 }} facing="front" />
+            </View>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <View style={{ flex: 1 }}>
+                <NativeButton
+                  label="Cancel"
+                  variant="secondary"
+                  disabled={capturingSelfie}
+                  onPress={() => setPendingPunchType(null)}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <NativeButton
+                  label="Capture & Punch"
+                  icon="camera"
+                  loading={capturingSelfie}
+                  onPress={() => void handleCaptureSelfieAndPunch()}
+                />
+              </View>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* APPLY LEAVE MODAL */}
+      <Modal visible={showApplyLeaveModal} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Apply for Leave</Text>
+            <Text style={styles.mutedText}>Submitted to {BRAND_NAME} Leave Workflow</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginVertical: 10 }}>
+              {(leaveTypes.length > 0
+                ? leaveTypes
+                : [
+                    { code: 'casual_leave', name: 'Casual Leave' },
+                    { code: 'sick_leave', name: 'Sick Leave' },
+                    { code: 'earned_leave', name: 'Earned Leave' },
+                  ]
+              ).map((lt: any) => (
+                <NativeChip
+                  key={lt.code}
+                  label={lt.name}
+                  active={leaveTypeCode === lt.code}
+                  onPress={() => setLeaveTypeCode(lt.code)}
+                />
+              ))}
+            </View>
+            <Text style={styles.inputLabel}>Duration (Days)</Text>
+            <TextInput
+              style={styles.modalInput}
+              keyboardType="numeric"
+              value={leaveDays}
+              onChangeText={setLeaveDays}
+            />
+            <Text style={styles.inputLabel}>Reason for Leave</Text>
+            <TextInput
+              style={styles.modalInput}
+              placeholder="Reason..."
+              value={leaveReason}
+              onChangeText={setLeaveReason}
+              multiline
+            />
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <View style={{ flex: 1 }}>
+                <NativeButton
+                  label="Cancel"
+                  variant="secondary"
+                  onPress={() => setShowApplyLeaveModal(false)}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <NativeButton
+                  label="Submit"
+                  icon="check"
+                  onPress={() => void handleApplyLeave()}
+                />
+              </View>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* PAYSLIP BREAKDOWN MODAL */}
+      <Modal visible={Boolean(selectedPayslip)} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>
+              Payslip • {selectedPayslip?.slip?.payrollMonth || selectedPayslip?.slip?.period}
+            </Text>
+            <View style={styles.payDetailRow}>
+              <Text style={styles.mutedText}>Gross Earnings</Text>
+              <Text style={styles.rowTitle}>
+                ₹{Math.round((selectedPayslip?.grossPaise || 0) / 100).toLocaleString('en-IN')}
+              </Text>
+            </View>
+            <View style={styles.payDetailRow}>
+              <Text style={styles.mutedText}>Statutory Deductions (PF/ESI/PT/TDS)</Text>
+              <Text style={[styles.rowTitle, { color: THEME.rose }]}>
+                - ₹{Math.round((selectedPayslip?.dedPaise || 0) / 100).toLocaleString('en-IN')}
+              </Text>
+            </View>
+            <View style={styles.payDetailRow}>
+              <Text style={styles.rowTitle}>Net Disbursable</Text>
+              <Text style={[styles.rowTitle, { color: THEME.emeraldDark }]}>
+                ₹{Math.round((selectedPayslip?.netPaise || 0) / 100).toLocaleString('en-IN')}
+              </Text>
+            </View>
+            <View style={{ marginTop: 14 }}>
+              <NativeButton
+                label="Close"
+                variant="secondary"
+                onPress={() => setSelectedPayslip(null)}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Non-Android Slide Drawer Fallback */}
+      {Platform.OS !== 'android' && (
+        <Modal visible={fallbackDrawerOpen} transparent animationType="fade">
+          <View style={{ flex: 1, flexDirection: 'row', backgroundColor: 'rgba(15,23,42,0.55)' }}>
+            <View style={{ width: 300, flex: 1, maxWidth: 300 }}>{renderDrawer()}</View>
+            <Pressable style={{ flex: 1 }} onPress={closeDrawer} />
+          </View>
+        </Modal>
+      )}
+    </SafeAreaView>
+  );
+
+  if (Platform.OS === 'android') {
+    return (
+      <DrawerLayoutAndroid
+        ref={drawerRef}
+        drawerWidth={300}
+        drawerPosition="left"
+        drawerBackgroundColor={THEME.sidebar}
+        onDrawerOpen={() => setDrawerOpenState(true)}
+        onDrawerClose={() => setDrawerOpenState(false)}
+        renderNavigationView={renderDrawer}
+      >
+        {mainContent}
+      </DrawerLayoutAndroid>
+    );
+  }
+
+  return mainContent;
+}
+
+const styles = StyleSheet.create({
+  loginSafeArea: { flex: 1, backgroundColor: '#070D1F' },
+  loginScroll: { padding: 20, paddingTop: 42, paddingBottom: 40, gap: 20 },
+  loginHero: { alignItems: 'center', gap: 8 },
+  loginLogo: { width: 88, height: 88, borderRadius: 22 },
+  loginBrandTitle: { color: '#FFFFFF', fontSize: 24, fontWeight: '900', letterSpacing: 0.4 },
+  loginBrandSub: { color: '#93C5FD', fontSize: 12, fontWeight: '700' },
+  loginGlassCard: {
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderWidth: 1,
+    borderRadius: 24,
+    padding: 20,
+    gap: 12,
+  },
+  loginHeading: { fontSize: 19, fontWeight: '900', color: '#FFFFFF' },
+  loginHelper: { fontSize: 12, color: '#CBD5E1', lineHeight: 18 },
+  modeSwitcherTrack: {
+    position: 'relative',
+    flexDirection: 'row',
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+    borderRadius: 16,
+    padding: 4,
+    marginTop: 4,
+  },
+  modeSwitcherThumb: {
+    position: 'absolute',
+    top: 4,
+    bottom: 4,
+    left: 4,
+    borderRadius: 12,
+  },
+  modeSwitcherBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    zIndex: 2,
+  },
+  modeSwitcherText: { fontSize: 12, fontWeight: '800', color: '#94A3B8' },
+  modeSwitcherTextActive: { color: '#FFFFFF' },
+  modeBadgePill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  loginGlassLabel: { fontSize: 11, fontWeight: '800', color: '#E2E8F0', marginTop: 4 },
+  loginGlassInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.07)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.18)',
+    borderRadius: 14,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+  },
+  loginIconBadge: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loginGlassInputField: { flex: 1, fontSize: 14, color: '#FFFFFF', paddingVertical: 6 },
+  loginCard: { gap: 10 },
+  inputLabel: { fontSize: 11, fontWeight: '800', color: '#475569', marginTop: 4 },
+  inputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  inputField: { flex: 1, fontSize: 14, color: THEME.text, paddingVertical: 6 },
+
+  appSafeArea: { flex: 1, backgroundColor: '#FFFFFF' },
+  appBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 6) : 6,
+    paddingBottom: 10,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: THEME.border,
+    elevation: 3,
+  },
+  appBarMenuBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  orgPillBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#F5F7FC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  orgPillText: { fontSize: 12, fontWeight: '800', color: THEME.text },
+  appBarSubTitle: { fontSize: 10, fontWeight: '700', color: THEME.primary },
+  appBarActions: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  appBarIconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  notifDot: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: THEME.rose,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+  },
+  notifDotText: { color: '#FFFFFF', fontSize: 9, fontWeight: '900' },
+
+  scrollBg: { flex: 1, backgroundColor: THEME.surface },
+  scrollContent: { padding: 14, paddingBottom: 42 },
+  sectionStack: { gap: 14 },
+
+  onlineRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  onlinePulseDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: THEME.emerald },
+  onlineMonoLabel: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: THEME.emeraldDark,
+    letterSpacing: 0.8,
+  },
+  dashHeading: { fontSize: 22, fontWeight: '900', color: THEME.text },
+  dashSub: { fontSize: 12, color: THEME.textMuted, marginTop: -8 },
+  dashActionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+
+  kpiGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  kpiCol: {
+    width: '48%',
+    flexGrow: 1,
+  },
+  sectionCardTitle: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#475569',
+    letterSpacing: 0.6,
+    marginBottom: 8,
+  },
+  sectionHeading: { fontSize: 16, fontWeight: '900', color: THEME.text },
+  mutedText: { fontSize: 12, color: THEME.textMuted },
+  cardRowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  badgeSmall: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: THEME.primary,
+    backgroundColor: THEME.primarySoft,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+
+  quickGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  quickTileWrap: {
+    width: '30%',
+    flexGrow: 1,
+    borderRadius: 14,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    overflow: 'hidden',
+  },
+  quickTileInner: { alignItems: 'center', paddingVertical: 12, paddingHorizontal: 6, gap: 6 },
+  quickIconCircle: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  quickTileLabel: { fontSize: 11, fontWeight: '700', color: THEME.text, textAlign: 'center' },
+
+  punchHistoryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 9,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  punchHistoryTitle: { fontSize: 13, fontWeight: '700', color: THEME.text },
+  statusTag: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: THEME.primary,
+    backgroundColor: THEME.primarySoft,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+
+  pillEmerald: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: THEME.emeraldSoft,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  pillEmeraldText: { fontSize: 10, fontWeight: '800', color: THEME.emeraldDark },
+  clockText: { fontSize: 12, fontWeight: '800', color: THEME.text },
+  presencePill: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999 },
+  presencePillText: { fontSize: 12, fontWeight: '800', color: THEME.text },
+
+  gpsBox: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 14,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 6,
+  },
+  gpsTitle: { fontSize: 13, fontWeight: '800', color: THEME.text },
+  gpsCoords: { fontSize: 12, color: THEME.primary, fontWeight: '600' },
+
+  listRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  codeBadge: {
+    backgroundColor: THEME.primarySoft,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  codeBadgeText: { fontSize: 11, fontWeight: '900', color: THEME.primary },
+  rowTitle: { fontSize: 13, fontWeight: '800', color: THEME.text },
+
+  slotCard: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 12,
+    padding: 10,
+    minWidth: 100,
+    alignItems: 'center',
+  },
+  campRegBox: {
+    paddingVertical: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+
+  leaveQuotaTile: {
+    width: '47%',
+    flexGrow: 1,
+    backgroundColor: '#F8FAFC',
+    borderRadius: 14,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 2,
+  },
+  leaveQuotaNum: { fontSize: 22, fontWeight: '900', color: THEME.primary },
+  leaveRowBox: { paddingVertical: 10, borderTopWidth: 1, borderTopColor: '#F1F5F9' },
+
+  netPayBanner: {
+    marginTop: 12,
+    backgroundColor: '#ECFDF5',
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+  },
+  netPayCaption: { fontSize: 10, fontWeight: '800', color: THEME.emeraldDark },
+  netPayValue: { fontSize: 22, fontWeight: '900', color: '#065F46', marginTop: 2 },
+  payDetailRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.6)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 18,
+    elevation: 8,
+  },
+  modalTitle: { fontSize: 17, fontWeight: '900', color: THEME.text, marginBottom: 4 },
+  modalInput: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    fontSize: 13,
+    color: THEME.text,
+    marginBottom: 10,
+  },
+  cameraBox: {
+    height: 280,
+    borderRadius: 18,
+    overflow: 'hidden',
+    backgroundColor: '#0F172A',
+    marginVertical: 14,
+  },
+});

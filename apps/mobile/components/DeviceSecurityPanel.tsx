@@ -16,7 +16,6 @@ import { NativeButton } from './NativeUI';
 import {
   checkNativeSimIntegrityWithServer,
   collectNativeAttestationPayload,
-  copyTextToClipboard,
   generateDeviceBoundKeyPair,
   getKeyAliasForOrg,
   getNativeDeviceDetails,
@@ -72,9 +71,6 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
 
   const [showRegisterModal, setShowRegisterModal] = useState(false);
   const [isReregisterMode, setIsReregisterMode] = useState(false);
-  const [otpChallengeId, setOtpChallengeId] = useState('');
-  const [otpPreview, setOtpPreview] = useState('');
-  const [otpCode, setOtpCode] = useState('');
   const [deviceModel, setDeviceModel] = useState(
     detectedPlatform === 'ios' ? 'iPhone' : 'Android Device'
   );
@@ -262,32 +258,9 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
     setBusy(true);
     try {
       await inspectHardwareAndSim();
-      const details = await getNativeDeviceDetails(detectedPlatform);
-      // Try admin one-time OTP generation if caller is Admin/SuperAdmin; otherwise prompt for Admin-issued 6-digit OTP
-      const res = await fetcher('/api/v1/device-security/otp/request', {
-        method: 'POST',
-        body: JSON.stringify({ installationId: details.installationId }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.status === 409) {
-        throw new Error(data.error || 'Device is owned by another account');
-      }
-      if (res.ok && data.challengeId) {
-        setOtpChallengeId(data.challengeId);
-        const code = data.oneTimeOtpCode || data.devOtpCode || '';
-        setOtpPreview(code);
-        setOtpCode(code);
-        if (code) {
-          void copyTextToClipboard(code, 'Admin One-Time OTP');
-        }
-      } else {
-        setOtpChallengeId('');
-        setOtpPreview('');
-        setOtpCode('');
-      }
       setShowRegisterModal(true);
     } catch (err: any) {
-      Alert.alert('Verification Error', err?.message || 'Could not initialize verification');
+      Alert.alert('Verification Error', err?.message || 'Could not inspect device hardware');
     } finally {
       setBusy(false);
     }
@@ -327,8 +300,6 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
           appVersion: details.appVersion,
           publicKey: keys.publicKeyJwk,
           keyStorageMechanism: keys.keyStorageMechanism,
-          otpChallengeId,
-          otpCode,
           attestation,
           simSignalAvailability: simSignals.simSignalAvailability,
           carrierDescriptors: simSignals.carrierDescriptors,
@@ -495,7 +466,7 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
               <View style={styles.btnRow}>
                 {!boundDevice || boundDevice.registrationStatus === 'revoked' ? (
                   <NativeButton
-                    label="Register & Verify Device (OTP)"
+                    label="Register & Verify Device"
                     icon="cellphone-key"
                     loading={busy}
                     onPress={() => void handleRequestOtp(false)}
@@ -546,36 +517,6 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
               Hardware Key: Android Keystore ECDSA P-256 • SIM State: {simAvailability}
             </Text>
             <Text style={styles.helperText}>Detected Carrier/SIM: {simSummary}</Text>
-            {otpPreview ? (
-              <View style={{ backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#6EE7B7', borderRadius: 12, padding: 10, marginBottom: 8 }}>
-                <Text style={{ fontSize: 11, fontWeight: '800', color: '#065F46' }}>
-                  Admin One-Time OTP Auto-Filled &amp; Copied: {otpPreview}
-                </Text>
-                <View style={{ marginTop: 6, alignSelf: 'flex-start' }}>
-                  <NativeButton
-                    label="Copy OTP"
-                    icon="content-copy"
-                    variant="secondary"
-                    compact
-                    onPress={() => {
-                      void copyTextToClipboard(otpPreview, 'Admin One-Time OTP');
-                      Alert.alert('Copied', `One-Time OTP ${otpPreview} copied to clipboard.`);
-                    }}
-                  />
-                </View>
-              </View>
-            ) : (
-              <Text style={styles.helperText}>
-                Ask your Organisation Admin or Super Admin for a 6-digit One-Time OTP (Mobile: Side Menu → Staff Directory → Generate OTP, or Web: Settings → Users).
-              </Text>
-            )}
-            <TextInput
-              value={otpCode}
-              onChangeText={setOtpCode}
-              placeholder="Enter 6-digit Admin One-Time OTP"
-              keyboardType="number-pad"
-              style={styles.input}
-            />
             <TextInput
               value={deviceModel}
               onChangeText={setDeviceModel}

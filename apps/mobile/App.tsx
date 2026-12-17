@@ -1070,9 +1070,13 @@ export default function App() {
             style={styles.appBarIconBtn}
           >
             <MaterialCommunityIcons name="bell-outline" size={21} color={THEME.text} />
-            {circulars.length > 0 && (
+            {circulars.filter(c => !c.isRead).length > 0 && (
               <View style={styles.notifDot}>
-                <Text style={styles.notifDotText}>{circulars.length > 9 ? '9+' : circulars.length}</Text>
+                <Text style={styles.notifDotText}>
+                  {circulars.filter(c => !c.isRead).length > 9
+                    ? '9+'
+                    : circulars.filter(c => !c.isRead).length}
+                </Text>
               </View>
             )}
           </Pressable>
@@ -1730,6 +1734,22 @@ export default function App() {
         {/* SCREEN: CIRCULARS & NOTICES */}
         {currentTab === 'circulars' && (
           <View style={styles.sectionStack}>
+            <View style={styles.cardRowBetween}>
+              <Text style={styles.sectionHeading}>Notifications &amp; Circulars</Text>
+              {circulars.some(c => !c.isRead) && (
+                <NativeButton
+                  label="Mark all read"
+                  icon="check-all"
+                  variant="secondary"
+                  compact
+                  onPress={async () => {
+                    setCirculars(prev => prev.map(item => ({ ...item, isRead: true })));
+                    await apiFetch('/api/v1/notifications/read-all', { method: 'POST' }).catch(() => undefined);
+                    showToast('All notifications marked read');
+                  }}
+                />
+              )}
+            </View>
             {circulars.length === 0 ? (
               <NativeCard>
                 <Text style={styles.sectionHeading}>Hospital Circulars</Text>
@@ -1739,11 +1759,46 @@ export default function App() {
               circulars.map(circ => (
                 <NativeCard key={circ.id}>
                   <View style={styles.cardRowBetween}>
-                    <Text style={styles.sectionCardTitle}>{circ.id}</Text>
+                    <Text style={styles.sectionCardTitle}>
+                      {String(circ.category || 'CIRCULARS').toUpperCase()} • {circ.isRead ? 'READ' : 'UNREAD'}
+                    </Text>
                     <Text style={styles.statusTag}>{String(circ.severity || 'INFO').toUpperCase()}</Text>
                   </View>
                   <Text style={styles.sectionHeading}>{circ.title}</Text>
                   <Text style={styles.mutedText}>{circ.body}</Text>
+                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                    {!circ.isRead && (
+                      <NativeButton
+                        label="Mark Read"
+                        icon="check"
+                        variant="secondary"
+                        compact
+                        onPress={async () => {
+                          setCirculars(prev =>
+                            prev.map(item => (item.id === circ.id ? { ...item, isRead: true } : item))
+                          );
+                          await apiFetch(`/api/v1/notifications/${circ.id}/read`, { method: 'POST' }).catch(() => undefined);
+                        }}
+                      />
+                    )}
+                    {circ.deepLink && circ.deepLink !== 'circulars' && (
+                      <NativeButton
+                        label={`Open ${String(circ.category || circ.deepLink)}`}
+                        icon="arrow-right"
+                        variant="outline"
+                        compact
+                        onPress={async () => {
+                          if (!circ.isRead) {
+                            setCirculars(prev =>
+                              prev.map(item => (item.id === circ.id ? { ...item, isRead: true } : item))
+                            );
+                            await apiFetch(`/api/v1/notifications/${circ.id}/read`, { method: 'POST' }).catch(() => undefined);
+                          }
+                          setCurrentTab(circ.deepLink as MobileNavKey);
+                        }}
+                      />
+                    )}
+                  </View>
                 </NativeCard>
               ))
             )}

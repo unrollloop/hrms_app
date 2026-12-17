@@ -199,7 +199,7 @@ jobs:
       contents: write
     steps:
       - name: Download built APK artifact
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         with:
           name: ${{ needs.build-android-apk.outputs.apk_name }}
           path: artifacts
@@ -207,6 +207,7 @@ jobs:
       - name: Publish APK to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.build-android-apk.outputs.release_tag }}
           APK_NAME: ${{ needs.build-android-apk.outputs.apk_name }}
           IS_RELEASE_SIGNED: ${{ needs.build-android-apk.outputs.is_release_signed }}
@@ -218,10 +219,12 @@ jobs:
           if [ "$IS_RELEASE_SIGNED" != "true" ]; then
             EXTRA_FLAG="--prerelease"
           fi
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK" "$SUM" --clobber
+          if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" "$SUM" --repo "$GH_REPO" --clobber
           else
             gh release create "$TAG" "$APK" "$SUM" \
+              --repo "$GH_REPO" \
+              --target "$COMMIT_SHA" \
               --title "Prasad Netralaya Android (${TAG})" \
               --notes "Automated Android APK build from main (${COMMIT_SHA})." \
               "$EXTRA_FLAG"

@@ -159,7 +159,7 @@ jobs:
       contents: write
     steps:
       - name: Download built iOS artifacts
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         with:
           name: ${{ needs.build-ios-debug.outputs.release_tag }}
           path: artifacts
@@ -167,6 +167,7 @@ jobs:
       - name: Publish Unsigned iOS Debug Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.build-ios-debug.outputs.release_tag }}
           IPA_NAME: ${{ needs.build-ios-debug.outputs.ipa_name }}
           SIM_NAME: ${{ needs.build-ios-debug.outputs.sim_name }}
@@ -174,10 +175,12 @@ jobs:
         run: |
           IPA="artifacts/${IPA_NAME}"
           SIM="artifacts/${SIM_NAME}"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$IPA" "$SIM" --clobber
+          if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$IPA" "$SIM" --repo "$GH_REPO" --clobber
           else
             gh release create "$TAG" "$IPA" "$SIM" \
+              --repo "$GH_REPO" \
+              --target "$COMMIT_SHA" \
               --title "Prasad Netralaya iOS Debug (${TAG})" \
               --notes "Unsigned iOS Debug IPA (sideload via Sideloadly / AltStore / Xcode) and Simulator .app build from ${COMMIT_SHA}." \
               --prerelease

@@ -1,0 +1,161 @@
+name: Build iOS Debug (Unsigned IPA & Simulator)
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - 'apps/mobile/**'
+      - 'packages/types/**'
+      - 'packages/api-client/**'
+      - 'packages/doctor-availability/**'
+      - 'packages/geofencing/**'
+      - 'packages/payroll/**'
+      - 'package.json'
+      - 'pnpm-workspace.yaml'
+      - 'tsconfig.base.json'
+      - '.github/workflows/build-ios-debug.yml'
+  workflow_dispatch:
+
+jobs:
+  build-ios-debug:
+    name: Build Prasad Netralaya iOS Debug
+    runs-on: macos-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+
+    env:
+      CI: '1'
+      LANG: en_US.UTF-8
+
+    steps:
+      - name: Checkout repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BRANCH="${GITHUB_REF_NAME:-main}"
+          git clone --depth 1 --branch "$BRANCH" "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+          if [ -n "${GITHUB_SHA:-}" ]; then
+            git fetch --depth 1 origin "${GITHUB_SHA}" || true
+            git checkout -f "${GITHUB_SHA}" || true
+          fi
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Install dependencies (hoisted for React Native iOS autolinking)
+        run: |
+          if [ ! -f .npmrc ]; then
+            printf "node-linker=hoisted\nshamefully-hoist=true\n" > .npmrc
+          fi
+          pnpm install --no-frozen-lockfile
+
+      - name: Typecheck mobile workspace
+        run: pnpm --filter @minihrms/app-mobile run typecheck
+
+      - name: Generate native iOS project (Expo Prebuild)
+        working-directory: apps/mobile
+        run: npx expo prebuild --platform ios --clean --no-install
+
+      - name: Install CocoaPods dependencies
+        working-directory: apps/mobile/ios
+        run: pod install
+
+      - name: Build Unsigned iOS Device Debug .ipa (Standalone JS Bundle)
+        working-directory: apps/mobile/ios
+        run: |
+          WORKSPACE=$(find . -maxdepth 1 -name "*.xcworkspace" | head -n 1)
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          echo "Detected workspace=${WORKSPACE} scheme=${SCHEME}"
+          FORCE_BUNDLING=1 xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Debug \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build-device \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Build iOS Simulator Debug .app (Standalone JS Bundle)
+        working-directory: apps/mobile/ios
+        run: |
+          WORKSPACE=$(find . -maxdepth 1 -name "*.xcworkspace" | head -n 1)
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          FORCE_BUNDLING=1 xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build-sim \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: Package .ipa and Simulator .app.zip
+        id: pkg
+        run: |
+          VERSION=$(node -e "console.log(require('./apps/mobile/app.json').expo.version)")
+          VCODE=$(node -e "console.log(require('./apps/mobile/app.json').expo.android.versionCode)")
+          mkdir -p artifacts
+
+          DEVICE_APP=$(find apps/mobile/ios/build-device/Build/Products/Debug-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          if [ -z "$DEVICE_APP" ]; then
+            echo "No Debug-iphoneos .app produced" >&2
+            exit 1
+          fi
+          rm -rf Payload
+          mkdir -p Payload
+          cp -R "$DEVICE_APP" Payload/
+          IPA_NAME="prasad-netralaya-v${VERSION}-vc${VCODE}-ios-debug-unsigned.ipa"
+          zip -qr "artifacts/${IPA_NAME}" Payload
+          rm -rf Payload
+
+          SIM_APP=$(find apps/mobile/ios/build-sim/Build/Products/Debug-iphonesimulator -maxdepth 1 -name "*.app" | head -n 1)
+          if [ -z "$SIM_APP" ]; then
+            echo "No Debug-iphonesimulator .app produced" >&2
+            exit 1
+          fi
+          SIM_NAME="prasad-netralaya-v${VERSION}-vc${VCODE}-ios-simulator-debug.app.zip"
+          ABS_ART="$(pwd)/artifacts/${SIM_NAME}"
+          (cd "$(dirname "$SIM_APP")" && zip -qr "$ABS_ART" "$(basename "$SIM_APP")")
+
+          echo "ipa_file=artifacts/${IPA_NAME}" >> "$GITHUB_OUTPUT"
+          echo "sim_file=artifacts/${SIM_NAME}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=ios-v${VERSION}-vc${VCODE}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload iOS Debug Artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.pkg.outputs.release_tag }}
+          path: artifacts/*
+          retention-days: 30
+
+      - name: Publish Unsigned iOS Debug Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.pkg.outputs.release_tag }}"
+          IPA="${{ steps.pkg.outputs.ipa_file }}"
+          SIM="${{ steps.pkg.outputs.sim_file }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$IPA" "$SIM" --clobber
+          else
+            gh release create "$TAG" "$IPA" "$SIM" \
+              --title "Prasad Netralaya iOS Debug (${TAG})" \
+              --notes "Unsigned iOS Debug IPA (sideload via Sideloadly / AltStore / Xcode) and Simulator .app build from ${GITHUB_SHA}." \
+              --prerelease
+          fi

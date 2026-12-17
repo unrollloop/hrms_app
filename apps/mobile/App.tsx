@@ -380,6 +380,15 @@ export default function App() {
         text: 'Sign Out',
         style: 'destructive',
         onPress: async () => {
+          if (session?.token) {
+            await fetch(`${MOBILE_API_BASE}/api/v1/auth/logout`, {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${session.token}`,
+                ...(activeOrgId ? { 'X-Organisation-ID': activeOrgId } : {}),
+              },
+            }).catch(() => undefined);
+          }
           await clearMobileSession();
           setSession(null);
           setBoundDeviceCtx(null);
@@ -987,8 +996,6 @@ export default function App() {
   const geofenceRate =
     recentPunches.length > 0
       ? Math.round((verifiedPunchesCount / recentPunches.length) * 100)
-      : centres.length > 0
-      ? 100
       : 0;
   const isAdminSection =
     currentTab === 'centres' ||
@@ -1261,18 +1268,6 @@ export default function App() {
         {/* SCREEN: ATTENDANCE & HARDWARE DEVICE/SIM SECURITY */}
         {currentTab === 'attendance' && (
           <View style={styles.sectionStack}>
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              <View style={{ flex: 1 }}>
-                <NativeButton
-                  label="Request Attendance Approval"
-                  icon="clock-edit-outline"
-                  variant="secondary"
-                  compact
-                  onPress={() => setOpenRegModalTrigger(c => c + 1)}
-                />
-              </View>
-            </View>
-
             <DeviceSecurityPanel
               activeOrgId={activeOrgId}
               apiBaseUrl={MOBILE_API_BASE}

@@ -63,7 +63,7 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
   const [internalToken, setInternalToken] = useState<string | null>(null);
   const authToken = externalAuthToken !== undefined ? externalAuthToken : internalToken;
 
-  const [loginEmail, setLoginEmail] = useState('nurse.deepa@prasadnetralaya.org');
+  const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [channelPolicy, setChannelPolicy] = useState<any>(null);
   const [boundDevice, setBoundDevice] = useState<any>(null);

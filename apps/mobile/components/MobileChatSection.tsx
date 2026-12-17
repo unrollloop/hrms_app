@@ -39,7 +39,7 @@ export const MobileChatSection: React.FC<MobileChatSectionProps> = ({
   const [tenantHeader, setTenantHeader] = useState<string | null>(activeOrgId);
 
   // Login Form state (fallback only if opened unauthenticated)
-  const [loginEmail, setLoginEmail] = useState('dr.krishna@hospital.org');
+  const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [loggingIn, setLoggingIn] = useState(false);
 
@@ -159,8 +159,12 @@ export const MobileChatSection: React.FC<MobileChatSectionProps> = ({
         return;
       }
 
-      const convs = await apiFetch<any[]>('/api/v1/messaging/conversations');
+      const [convs, eligibleContacts] = await Promise.all([
+        apiFetch<any[]>('/api/v1/messaging/conversations'),
+        apiFetch<any[]>('/api/v1/messaging/contacts').catch(() => []),
+      ]);
       setConversations(convs || []);
+      setContacts(Array.isArray(eligibleContacts) ? eligibleContacts : []);
       const totalUnread = (convs || []).reduce((sum, c) => sum + (c.unreadCount || 0), 0);
       if (onUnreadCountChange) onUnreadCountChange(totalUnread);
 
@@ -208,6 +212,9 @@ export const MobileChatSection: React.FC<MobileChatSectionProps> = ({
           setConversations(sync.conversations);
           if (onUnreadCountChange) onUnreadCountChange(sync.unreadMessagesCount || 0);
         }
+        if (sync.contacts) {
+          setContacts(sync.contacts);
+        }
       } catch (err: any) {
         if (err?.status === 403 || err?.status === 401) {
           setEligibility((prev: any) => ({ ...prev, allowed: false, reason: err.message }));
@@ -216,6 +223,28 @@ export const MobileChatSection: React.FC<MobileChatSectionProps> = ({
     }, 4000);
     return () => clearInterval(timer);
   }, [authToken, eligibility?.allowed, activeConvId, apiFetch, onUnreadCountChange]);
+
+  // Real-time mobile presence heartbeat
+  useEffect(() => {
+    if (!authToken || !eligibility?.allowed) return;
+    void apiFetch('/api/v1/messaging/presence', {
+      method: 'POST',
+      body: JSON.stringify({ status: 'online' }),
+    }).catch(() => undefined);
+    const hb = setInterval(() => {
+      void apiFetch('/api/v1/messaging/presence', {
+        method: 'POST',
+        body: JSON.stringify({ status: 'online' }),
+      }).catch(() => undefined);
+    }, 25000);
+    return () => {
+      clearInterval(hb);
+      void apiFetch('/api/v1/messaging/presence', {
+        method: 'POST',
+        body: JSON.stringify({ status: 'offline' }),
+      }).catch(() => undefined);
+    };
+  }, [authToken, eligibility?.allowed, apiFetch]);
 
   const handleSendMessage = async () => {
     if (!activeConvId || !draftText.trim()) return;
@@ -409,6 +438,7 @@ export const MobileChatSection: React.FC<MobileChatSectionProps> = ({
   const filteredConvs = conversations.filter(c =>
     !searchQuery.trim() || (c.displayName || '').toLowerCase().includes(searchQuery.toLowerCase())
   );
+  const liveOnlineCount = contacts.filter(c => c.presence?.status === 'online').length;
 
   return (
     <View style={styles.wrapper}>
@@ -416,7 +446,9 @@ export const MobileChatSection: React.FC<MobileChatSectionProps> = ({
       <View style={styles.identityBar}>
         <View style={{ flex: 1 }}>
           <Text style={styles.identityName}>{sessionUser.fullName}</Text>
-          <Text style={styles.identityMeta}>{sessionUser.email} • Push Sync Ready</Text>
+          <Text style={styles.identityMeta}>
+            {sessionUser.email} • {liveOnlineCount} online
+          </Text>
         </View>
         <TouchableOpacity style={styles.smallBtn} onPress={() => setShowPrefsModal(true)}>
           <Text style={styles.smallBtnText}>Privacy</Text>

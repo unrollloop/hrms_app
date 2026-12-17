@@ -32,7 +32,7 @@
     },
     "android": {
       "package": "com.unrollloop.minihrms.staff",
-      "versionCode": 8,
+      "versionCode": 9,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0C142B"

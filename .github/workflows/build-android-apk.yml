@@ -39,7 +39,15 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BRANCH="${GITHUB_REF_NAME:-main}"
+          git clone --depth 1 --branch "$BRANCH" "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+          if [ -n "${GITHUB_SHA:-}" ]; then
+            git fetch --depth 1 origin "${GITHUB_SHA}" || true
+            git checkout -f "${GITHUB_SHA}" || true
+          fi
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4

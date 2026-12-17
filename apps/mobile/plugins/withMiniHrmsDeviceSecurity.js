@@ -14,6 +14,8 @@ const KOTLIN_MODULE = `package ${PACKAGE_NAME}
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -468,6 +470,21 @@ class MiniHrmsDeviceSecurityModule(private val reactContext: ReactApplicationCon
       promise.resolve(map)
     } catch (e: Exception) {
       promise.reject("ATTESTATION_ERROR", e.message, e)
+    }
+  }
+
+  @ReactMethod
+  fun copyToClipboard(text: String, label: String, promise: Promise) {
+    try {
+      val clipboard = reactContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+      if (clipboard != null) {
+        clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+        promise.resolve(true)
+      } else {
+        promise.resolve(false)
+      }
+    } catch (_: Exception) {
+      promise.resolve(false)
     }
   }
 }

@@ -16,6 +16,7 @@ import { NativeButton } from './NativeUI';
 import {
   checkNativeSimIntegrityWithServer,
   collectNativeAttestationPayload,
+  copyTextToClipboard,
   generateDeviceBoundKeyPair,
   getKeyAliasForOrg,
   getNativeDeviceDetails,
@@ -276,6 +277,9 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
         const code = data.oneTimeOtpCode || data.devOtpCode || '';
         setOtpPreview(code);
         setOtpCode(code);
+        if (code) {
+          void copyTextToClipboard(code, 'Admin One-Time OTP');
+        }
       } else {
         setOtpChallengeId('');
         setOtpPreview('');
@@ -543,10 +547,26 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
             </Text>
             <Text style={styles.helperText}>Detected Carrier/SIM: {simSummary}</Text>
             {otpPreview ? (
-              <Text style={styles.otpHint}>Admin One-Time OTP: {otpPreview}</Text>
+              <View style={{ backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#6EE7B7', borderRadius: 12, padding: 10, marginBottom: 8 }}>
+                <Text style={{ fontSize: 11, fontWeight: '800', color: '#065F46' }}>
+                  Admin One-Time OTP Auto-Filled &amp; Copied: {otpPreview}
+                </Text>
+                <View style={{ marginTop: 6, alignSelf: 'flex-start' }}>
+                  <NativeButton
+                    label="Copy OTP"
+                    icon="content-copy"
+                    variant="secondary"
+                    compact
+                    onPress={() => {
+                      void copyTextToClipboard(otpPreview, 'Admin One-Time OTP');
+                      Alert.alert('Copied', `One-Time OTP ${otpPreview} copied to clipboard.`);
+                    }}
+                  />
+                </View>
+              </View>
             ) : (
               <Text style={styles.helperText}>
-                Enter the 6-digit One-Time Verification OTP generated for your account by your Organisation Admin or Super Admin.
+                Ask your Organisation Admin or Super Admin for a 6-digit One-Time OTP (Mobile: Side Menu → Staff Directory → Generate OTP, or Web: Settings → Users).
               </Text>
             )}
             <TextInput

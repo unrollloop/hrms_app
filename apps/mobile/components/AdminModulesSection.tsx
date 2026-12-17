@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { NativeButton, NativeCard, NativeChip, THEME } from './NativeUI';
+import { copyTextToClipboard } from './deviceSecurityClient';
 import type { MobileNavKey } from './SideNavigationDrawer';
 
 interface AdminModulesSectionProps {
@@ -66,6 +67,16 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
   const [cabinNumber, setCabinNumber] = useState('');
   const [cabinName, setCabinName] = useState('');
   const [assignModalCabin, setAssignModalCabin] = useState<any>(null);
+
+  // Persistent Admin One-Time OTP modal
+  const [otpModalData, setOtpModalData] = useState<{
+    otpCode: string;
+    userEmail: string;
+    userName: string;
+    expiresAt: string;
+    copied: boolean;
+  } | null>(null);
+  const [generatingOtpFor, setGeneratingOtpFor] = useState<string | null>(null);
 
   const loadTabData = useCallback(async () => {
     setLoading(true);
@@ -302,6 +313,37 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
     }
   };
 
+  const handleGenerateAdminOneTimeOtp = async (target: { userId?: string; membershipId?: string; label: string; email?: string }) => {
+    if (!target.userId && !target.membershipId) {
+      Alert.alert('Unavailable', 'Account or membership ID is missing for this staff record.');
+      return;
+    }
+    const targetKey = target.userId || target.membershipId || 'otp';
+    setGeneratingOtpFor(targetKey);
+    try {
+      const res = await apiFetch<any>('/api/v1/device-security/otp/request', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...(target.userId ? { userId: target.userId } : {}),
+          ...(target.membershipId ? { membershipId: target.membershipId } : {}),
+        }),
+      });
+      const code = String(res.oneTimeOtpCode || '');
+      const copied = code ? await copyTextToClipboard(code, 'One-Time Verification OTP') : false;
+      setOtpModalData({
+        otpCode: code,
+        userEmail: res.email || target.email || target.label,
+        userName: target.label,
+        expiresAt: res.expiresAt || new Date(Date.now() + 600000).toISOString(),
+        copied,
+      });
+    } catch (err: any) {
+      Alert.alert('OTP Generation Failed', err?.message || 'Only Organisation Admin or Super Admin can generate One-Time OTPs.');
+    } finally {
+      setGeneratingOtpFor(null);
+    }
+  };
+
   if (loading) {
     return (
       <View style={{ paddingVertical: 40, alignItems: 'center', gap: 10 }}>
@@ -380,6 +422,25 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
                     <Text style={[styles.pillText, { color: THEME.emeraldDark }]}>{s.status || 'Active'}</Text>
                   </View>
                 </View>
+                {s.userId || s.membershipId ? (
+                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                    <NativeButton
+                      label="Generate OTP"
+                      icon="shield-key-outline"
+                      variant="secondary"
+                      compact
+                      loading={generatingOtpFor === (s.userId || s.membershipId)}
+                      onPress={() =>
+                        void handleGenerateAdminOneTimeOtp({
+                          userId: s.userId,
+                          membershipId: s.membershipId,
+                          label: s.fullName || s.email || 'Staff',
+                          email: s.email,
+                        })
+                      }
+                    />
+                  </View>
+                ) : null}
               </NativeCard>
             ))}
         </>
@@ -566,6 +627,22 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
                   compact
                   onPress={() => handleDeviceStatusAction(dev, 'revoked')}
                 />
+                {dev.userId || dev.membershipId ? (
+                  <NativeButton
+                    label="One-Time OTP"
+                    icon="shield-key-outline"
+                    variant="primary"
+                    compact
+                    loading={generatingOtpFor === (dev.userId || dev.membershipId)}
+                    onPress={() =>
+                      void handleGenerateAdminOneTimeOtp({
+                        userId: dev.userId,
+                        membershipId: dev.membershipId,
+                        label: dev.employeeName || dev.deviceModel,
+                      })
+                    }
+                  />
+                ) : null}
               </View>
             </NativeCard>
           ))}
@@ -692,6 +769,59 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
             </View>
             <View style={{ marginTop: 12, alignItems: 'flex-end' }}>
               <NativeButton label="Close" variant="secondary" compact onPress={() => setAssignModalCabin(null)} />
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* PERSISTENT ADMIN ONE-TIME OTP MODAL (AUTO-COPIED) */}
+      <Modal visible={Boolean(otpModalData)} transparent animationType="fade">
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>One-Time Verification OTP</Text>
+            <Text style={styles.subText}>
+              User: {otpModalData?.userName} ({otpModalData?.userEmail})
+            </Text>
+            <View
+              style={{
+                backgroundColor: '#ECFDF5',
+                borderWidth: 1,
+                borderColor: '#6EE7B7',
+                borderRadius: 14,
+                paddingVertical: 16,
+                paddingHorizontal: 14,
+                alignItems: 'center',
+                marginVertical: 12,
+                gap: 6,
+              }}
+            >
+              <Text style={{ fontSize: 30, fontWeight: '900', letterSpacing: 6, color: '#065F46' }}>
+                {otpModalData?.otpCode}
+              </Text>
+              <Text style={{ fontSize: 11, fontWeight: '700', color: '#047857' }}>
+                {otpModalData?.copied
+                  ? 'Auto-copied to Android clipboard'
+                  : 'Tap Copy OTP below to copy to clipboard'}
+              </Text>
+              <Text style={{ fontSize: 10, color: '#065F46' }}>
+                Single-use • Valid until{' '}
+                {otpModalData?.expiresAt ? new Date(otpModalData.expiresAt).toLocaleTimeString() : '10 mins'}
+              </Text>
+            </View>
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10 }}>
+              <NativeButton
+                label="Copy OTP"
+                icon="content-copy"
+                variant="emerald"
+                compact
+                onPress={async () => {
+                  if (!otpModalData?.otpCode) return;
+                  const ok = await copyTextToClipboard(otpModalData.otpCode, 'One-Time Verification OTP');
+                  setOtpModalData(prev => (prev ? { ...prev, copied: ok || prev.copied } : null));
+                  showFeedback('OTP Copied', `Copied ${otpModalData.otpCode} to clipboard.`);
+                }}
+              />
+              <NativeButton label="Done" variant="secondary" compact onPress={() => setOtpModalData(null)} />
             </View>
           </View>
         </View>

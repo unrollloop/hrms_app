@@ -1257,6 +1257,18 @@ export default function App() {
         {/* SCREEN: ATTENDANCE & HARDWARE DEVICE/SIM SECURITY */}
         {currentTab === 'attendance' && (
           <View style={styles.sectionStack}>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <View style={{ flex: 1 }}>
+                <NativeButton
+                  label="Request Attendance Approval"
+                  icon="clock-edit-outline"
+                  variant="secondary"
+                  compact
+                  onPress={() => setOpenRegModalTrigger(c => c + 1)}
+                />
+              </View>
+            </View>
+
             <DeviceSecurityPanel
               activeOrgId={activeOrgId}
               apiBaseUrl={MOBILE_API_BASE}
@@ -1394,6 +1406,8 @@ export default function App() {
                 </View>
               </View>
             </NativeCard>
+              </>
+            )}
 
             <AttendanceApprovalSection
               apiFetch={apiFetch}
@@ -1404,8 +1418,6 @@ export default function App() {
               openRequestTrigger={openRegModalTrigger}
               onChanged={() => syncLiveModules(false)}
             />
-              </>
-            )}
           </View>
         )}
 

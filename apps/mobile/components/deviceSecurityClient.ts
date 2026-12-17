@@ -49,6 +49,7 @@ export interface NativeSecurityBridge {
   saveStoredSession?(sessionJson: string): Promise<boolean>;
   getStoredSession?(): Promise<string | null>;
   clearStoredSession?(): Promise<boolean>;
+  copyToClipboard?(text: string, label?: string): Promise<boolean>;
 }
 
 let nativeBridgeRef: NativeSecurityBridge | null = null;
@@ -407,4 +408,26 @@ export async function clearMobileSession(): Promise<void> {
   } catch {
     // Non-web native runtime
   }
+}
+
+export async function copyTextToClipboard(text: string, label: string = 'Prasad Netralaya OTP'): Promise<boolean> {
+  if (!text) return false;
+  if (nativeBridgeRef?.copyToClipboard) {
+    try {
+      const ok = await nativeBridgeRef.copyToClipboard(text, label);
+      if (ok) return true;
+    } catch {
+      // Fallback below
+    }
+  }
+  try {
+    const navClip = (globalThis as any)?.navigator?.clipboard;
+    if (navClip?.writeText) {
+      await navClip.writeText(text);
+      return true;
+    }
+  } catch {
+    // Clipboard unavailable
+  }
+  return false;
 }

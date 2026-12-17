@@ -32,6 +32,8 @@ jobs:
     name: Build Prasad Netralaya Android APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: write
 
     env:
       CI: '1'
@@ -161,6 +163,7 @@ jobs:
           cp "$APK_PATH" "artifacts/${OUT_NAME}"
           echo "apk_file=artifacts/${OUT_NAME}" >> "$GITHUB_OUTPUT"
           echo "apk_name=${OUT_NAME}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=v${VERSION}-vc${VCODE}" >> "$GITHUB_OUTPUT"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v7
@@ -168,3 +171,18 @@ jobs:
           name: ${{ steps.collect.outputs.apk_name }}
           path: ${{ steps.collect.outputs.apk_file }}
           retention-days: 30
+
+      - name: Publish Direct APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.collect.outputs.release_tag }}"
+          APK="${{ steps.collect.outputs.apk_file }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+          else
+            gh release create "$TAG" "$APK" \
+              --title "Prasad Netralaya Android (${TAG})" \
+              --notes "Automated Android APK build from main (${GITHUB_SHA})." \
+              --latest
+          fi

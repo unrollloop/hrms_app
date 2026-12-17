@@ -171,8 +171,9 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
           null;
         setBoundDevice(activeOrPending);
 
-        // If device is already registered on backend & native Keystore exists, reload key handle cleanly
-        if (activeOrPending && NativeModules?.MiniHrmsDeviceSecurity && !keyMaterial) {
+        if (!activeOrPending || activeOrPending.registrationStatus === 'revoked') {
+          setKeyMaterial(null);
+        } else if (NativeModules?.MiniHrmsDeviceSecurity && !keyMaterial) {
           try {
             const alias = getKeyAliasForOrg(activeOrgId);
             const existingKey = await generateDeviceBoundKeyPair(
@@ -271,10 +272,12 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
     try {
       const details = await getNativeDeviceDetails(detectedPlatform);
       const alias = getKeyAliasForOrg(activeOrgId);
+      const shouldRotateKey =
+        isReregisterMode || !boundDevice || boundDevice.registrationStatus === 'revoked';
       const keys = await generateDeviceBoundKeyPair(
         detectedPlatform,
         boundDevice?.installationId || details.installationId,
-        { keyAlias: alias, forceRotate: isReregisterMode }
+        { keyAlias: alias, forceRotate: shouldRotateKey }
       );
       const nonce = `att-${Date.now()}`;
       const attestation = await collectNativeAttestationPayload({
@@ -455,7 +458,11 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
               <Text style={styles.helperText}>
                 Hardware: {deviceModel} ({osVersion}) • SIM Signals: {simSummary}
               </Text>
-              {boundDevice ? (
+              {boundDevice?.registrationStatus === 'revoked' ? (
+                <Text style={[styles.metaText, { color: '#B45309' }]}>
+                  Registration {boundDevice.simStatus}: {boundDevice.revocationReason || 'Revoked or reset by administrator. Tap Register & Verify Device to bind this handset again.'}
+                </Text>
+              ) : boundDevice ? (
                 <Text style={styles.metaText}>
                   Bound Handset: {boundDevice.deviceModel} · Key v{boundDevice.keyVersion} ({boundDevice.keyStorageMechanism})
                 </Text>

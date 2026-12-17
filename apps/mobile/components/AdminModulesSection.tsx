@@ -255,26 +255,38 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
     );
   };
 
-  const handleDeviceStatusAction = (device: any, status: 'verified' | 'suspended' | 'revoked') => {
+  const handleDeviceStatusAction = (device: any, action: 'restore' | 'suspend' | 'revoke' | 'reset') => {
+    const labels: Record<string, { title: string; verb: string; done: string; destructive?: boolean }> = {
+      restore: { title: 'Restore Device Access', verb: 'restore attendance access for', done: 'restored' },
+      suspend: { title: 'Suspend Device', verb: 'suspend', done: 'suspended' },
+      revoke: { title: 'Revoke Device', verb: 'permanently revoke', done: 'revoked', destructive: true },
+      reset: { title: 'Reset Device Registration', verb: 'reset registration for', done: 'reset', destructive: true },
+    };
+    const meta = labels[action] || labels.revoke;
     Alert.alert(
-      `Confirm Device ${status.toUpperCase()}`,
-      `Mark ${device.employeeName || device.deviceModel} as ${status}?`,
+      meta.title,
+      `Are you sure you want to ${meta.verb} ${device.employeeName || device.deviceModel}?`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Proceed',
-          style: status === 'revoked' ? 'destructive' : 'default',
+          style: meta.destructive ? 'destructive' : 'default',
           onPress: async () => {
             try {
-              await apiFetch(`/api/v1/device-security/devices/${device.id}/status`, {
+              const endpoint =
+                action === 'reset'
+                  ? `/api/v1/device-security/devices/${device.id}/reset`
+                  : `/api/v1/device-security/devices/${device.id}/status`;
+              await apiFetch(endpoint, {
                 method: 'POST',
                 body: JSON.stringify({
-                  status,
-                  reason: `Admin ${status} action from mobile app`,
+                  action,
+                  reason: `Admin ${action} action from Prasad Netralaya mobile app`,
                 }),
               });
-              showFeedback('Device Updated', `Device marked ${status}.`);
+              showFeedback('Device Updated', `Device registration ${meta.done}.`);
               await loadTabData();
+              await onRefreshParent();
             } catch (err: any) {
               Alert.alert('Action Failed', err?.message || 'Unable to update device status');
             }
@@ -284,7 +296,7 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
     );
   };
 
-  const handleReregDecision = async (reqId: string, decision: 'approved' | 'rejected') => {
+  const handleReregDecision = async (reqId: string, decision: 'approve' | 'reject') => {
     try {
       await apiFetch(`/api/v1/device-security/reregistration-requests/${reqId}/decision`, {
         method: 'POST',
@@ -293,8 +305,9 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
           reason: `Reviewed on Prasad Netralaya Android app (${decision})`,
         }),
       });
-      showFeedback('Decision Saved', `Re-registration ${decision}.`);
+      showFeedback('Decision Saved', `Re-registration ${decision === 'approve' ? 'approved' : 'rejected'}.`);
       await loadTabData();
+      await onRefreshParent();
     } catch (err: any) {
       Alert.alert('Decision Failed', err?.message || 'Could not process request');
     }
@@ -569,11 +582,11 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
             </View>
           </NativeCard>
 
-          {reregRequests.filter(r => r.status === 'pending').length > 0 && (
+          {reregRequests.filter(r => r.status === 'pending_admin_approval').length > 0 && (
             <>
               <Text style={styles.subHeading}>Pending Re-registration Requests</Text>
               {reregRequests
-                .filter(r => r.status === 'pending')
+                .filter(r => r.status === 'pending_admin_approval')
                 .map(req => (
                   <NativeCard key={req.id} style={styles.itemCard}>
                     <Text style={styles.itemTitle}>{req.employeeName || req.deviceModel}</Text>
@@ -584,14 +597,14 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
                         icon="check"
                         variant="emerald"
                         compact
-                        onPress={() => void handleReregDecision(req.id, 'approved')}
+                        onPress={() => void handleReregDecision(req.id, 'approve')}
                       />
                       <NativeButton
                         label="Reject"
                         icon="close"
                         variant="danger"
                         compact
-                        onPress={() => void handleReregDecision(req.id, 'rejected')}
+                        onPress={() => void handleReregDecision(req.id, 'reject')}
                       />
                     </View>
                   </NativeCard>
@@ -609,23 +622,37 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
                 {dev.platform} ({dev.osVersion}) • SIM: {dev.simStatus} • Key v{dev.keyVersion}
               </Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+                {dev.registrationStatus !== 'revoked' && (
+                  <>
+                    {dev.registrationStatus === 'suspended' ? (
+                      <NativeButton
+                        label="Restore"
+                        variant="emerald"
+                        compact
+                        onPress={() => handleDeviceStatusAction(dev, 'restore')}
+                      />
+                    ) : (
+                      <NativeButton
+                        label="Suspend"
+                        variant="outline"
+                        compact
+                        onPress={() => handleDeviceStatusAction(dev, 'suspend')}
+                      />
+                    )}
+                    <NativeButton
+                      label="Revoke"
+                      variant="danger"
+                      compact
+                      onPress={() => handleDeviceStatusAction(dev, 'revoke')}
+                    />
+                  </>
+                )}
                 <NativeButton
-                  label="Verify"
+                  label="Reset Registration"
+                  icon="refresh"
                   variant="secondary"
                   compact
-                  onPress={() => handleDeviceStatusAction(dev, 'verified')}
-                />
-                <NativeButton
-                  label="Suspend"
-                  variant="outline"
-                  compact
-                  onPress={() => handleDeviceStatusAction(dev, 'suspended')}
-                />
-                <NativeButton
-                  label="Revoke"
-                  variant="danger"
-                  compact
-                  onPress={() => handleDeviceStatusAction(dev, 'revoked')}
+                  onPress={() => handleDeviceStatusAction(dev, 'reset')}
                 />
                 {dev.userId || dev.membershipId ? (
                   <NativeButton

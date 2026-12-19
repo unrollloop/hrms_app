@@ -152,6 +152,12 @@ export default function App() {
   // Attendance, Camera Selfie & Device Security
   const [boundDeviceCtx, setBoundDeviceCtx] = useState<any>(null);
   const [deviceOwnerMismatch, setDeviceOwnerMismatch] = useState<string | null>(null);
+  const [deviceSecurityStatus, setDeviceSecurityStatus] = useState<{
+    boundDevice: any;
+    simVerified: boolean;
+    ownerMismatchError: string | null;
+  } | null>(null);
+  const [deviceRefreshTick, setDeviceRefreshTick] = useState(0);
   const [attendanceStatus, setAttendanceStatus] = useState<string>('Not Checked In');
   const [lastPunchTime, setLastPunchTime] = useState<string | null>(null);
   const [recentPunches, setRecentPunches] = useState<any[]>([]);
@@ -551,6 +557,17 @@ export default function App() {
     void syncLiveModules(false);
   }, [syncLiveModules]);
 
+  const handleRefreshAll = useCallback(() => {
+    setDeviceRefreshTick(t => t + 1);
+    void syncLiveModules(true);
+  }, [syncLiveModules]);
+
+  useEffect(() => {
+    if (currentTab === 'attendance') {
+      setDeviceRefreshTick(t => t + 1);
+    }
+  }, [currentTab]);
+
   // Refresh live permissions & roles from /api/v1/auth/me whenever authenticated/org changes
   useEffect(() => {
     if (!session?.token || !activeOrgId) return;
@@ -595,7 +612,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [session?.token, activeOrgId, apiFetch]);
+  }, [session?.token, activeOrgId, deviceRefreshTick, apiFetch]);
 
   // Native Hardware GPS Acquisition
   const refreshLocation = useCallback(async () => {
@@ -1080,7 +1097,7 @@ export default function App() {
 
         <View style={styles.appBarActions}>
           <Pressable
-            onPress={() => void syncLiveModules(true)}
+            onPress={handleRefreshAll}
             android_ripple={{ color: 'rgba(79,70,229,0.2)', borderless: true }}
             style={styles.appBarIconBtn}
           >
@@ -1120,7 +1137,7 @@ export default function App() {
         refreshControl={
           <RefreshControl
             refreshing={syncingData}
-            onRefresh={() => void syncLiveModules(true)}
+            onRefresh={handleRefreshAll}
             colors={[THEME.primary, THEME.emerald]}
           />
         }
@@ -1292,7 +1309,9 @@ export default function App() {
               activeOrgId={activeOrgId}
               apiBaseUrl={MOBILE_API_BASE}
               externalAuthToken={session.token}
+              refreshTrigger={deviceRefreshTick}
               onOwnershipMismatch={setDeviceOwnerMismatch}
+              onSecurityStatusChange={setDeviceSecurityStatus}
               onBoundReady={setBoundDeviceCtx}
             />
 
@@ -1306,6 +1325,22 @@ export default function App() {
                 </View>
                 <Text style={{ fontSize: 12, color: '#881337', lineHeight: 18 }}>
                   {deviceOwnerMismatch}
+                </Text>
+              </NativeCard>
+            ) : !boundDeviceCtx ? (
+              <NativeCard style={{ backgroundColor: '#FFFBEB', borderColor: '#FCD34D' }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                  <MaterialCommunityIcons name="cellphone-lock" size={20} color="#B45309" />
+                  <Text style={[styles.sectionHeading, { color: '#92400E' }]}>
+                    Device &amp; SIM Registration Required
+                  </Text>
+                </View>
+                <Text style={{ fontSize: 12, color: '#78350F', lineHeight: 18 }}>
+                  {deviceSecurityStatus?.boundDevice?.simStatus === 'Re-registration Pending'
+                    ? 'Your device re-registration is awaiting administrator approval. Attendance marking will unlock once approved.'
+                    : deviceSecurityStatus?.boundDevice && deviceSecurityStatus.boundDevice.registrationStatus !== 'revoked'
+                    ? `SIM or device integrity changed (${deviceSecurityStatus.boundDevice.simStatus}). Tap "Register & Verify Device" in the security card above before marking attendance.`
+                    : 'Register and verify this handset in the Device & SIM Security card above before marking attendance.'}
                 </Text>
               </NativeCard>
             ) : (
@@ -1861,7 +1896,10 @@ export default function App() {
             centres={centres}
             activeOrgId={activeOrgId}
             locationCoords={locationCoords}
-            onRefreshParent={() => syncLiveModules(false)}
+            onRefreshParent={() => {
+              setDeviceRefreshTick(t => t + 1);
+              return syncLiveModules(false);
+            }}
           />
         )}
       </ScrollView>

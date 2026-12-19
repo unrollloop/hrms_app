@@ -33,8 +33,14 @@ interface DeviceSecurityPanelProps {
   activeOrgId: string;
   apiBaseUrl: string;
   externalAuthToken?: string | null;
+  refreshTrigger?: number;
   onAuthenticated?: (loginData: any) => void;
   onOwnershipMismatch?: (reason: string | null) => void;
+  onSecurityStatusChange?: (info: {
+    boundDevice: any;
+    simVerified: boolean;
+    ownerMismatchError: string | null;
+  }) => void;
   onBoundReady?: (ctx: {
     authToken: string;
     device: any;
@@ -53,8 +59,10 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
   activeOrgId,
   apiBaseUrl,
   externalAuthToken,
+  refreshTrigger = 0,
   onAuthenticated,
   onOwnershipMismatch,
+  onSecurityStatusChange,
   onBoundReady,
 }) => {
   const detectedPlatform: MobilePlatform = Platform.OS === 'ios' ? 'ios' : 'android';
@@ -162,12 +170,12 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
 
       if (devsRes.ok) {
         const list = await devsRes.json();
+        const forThisHandset = (Array.isArray(list) ? list : []).filter(
+          (d: any) => d.installationId === details.installationId
+        );
         const activeOrPending =
-          (list || []).find(
-            (d: any) => d.registrationStatus !== 'revoked' && d.installationId === details.installationId
-          ) ||
-          (list || []).find((d: any) => d.registrationStatus !== 'revoked') ||
-          list?.[0] ||
+          forThisHandset.find((d: any) => d.registrationStatus !== 'revoked') ||
+          forThisHandset[0] ||
           null;
         setBoundDevice(activeOrPending);
 
@@ -178,7 +186,7 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
             const alias = getKeyAliasForOrg(activeOrgId);
             const existingKey = await generateDeviceBoundKeyPair(
               detectedPlatform,
-              activeOrPending.installationId,
+              details.installationId,
               { keyAlias: alias, forceRotate: false }
             );
             setKeyMaterial(existingKey);
@@ -187,7 +195,7 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
           }
         }
 
-        // Run live SIM continuity verification if device is active
+        // Run live SIM continuity verification if device is active on this handset
         if (activeOrPending && activeOrPending.registrationStatus === 'active') {
           const checkRes = await checkNativeSimIntegrityWithServer({
             fetcher,
@@ -205,10 +213,24 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
 
   useEffect(() => {
     void syncDeviceState();
-  }, [syncDeviceState]);
+  }, [syncDeviceState, refreshTrigger]);
+
+  const isDeviceVerified = Boolean(
+    boundDevice &&
+      boundDevice.registrationStatus === 'active' &&
+      boundDevice.simStatus === 'Verified'
+  );
 
   useEffect(() => {
-    if (authToken && boundDevice && keyMaterial && !ownerMismatchError) {
+    onSecurityStatusChange?.({
+      boundDevice,
+      simVerified: isDeviceVerified,
+      ownerMismatchError,
+    });
+  }, [boundDevice, isDeviceVerified, ownerMismatchError, onSecurityStatusChange]);
+
+  useEffect(() => {
+    if (authToken && isDeviceVerified && keyMaterial && !ownerMismatchError) {
       onBoundReady?.({
         authToken,
         device: boundDevice,
@@ -229,7 +251,7 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
     } else {
       onBoundReady?.(null);
     }
-  }, [authToken, boundDevice, keyMaterial, ownerMismatchError, fetcher, onBoundReady]);
+  }, [authToken, isDeviceVerified, boundDevice, keyMaterial, ownerMismatchError, fetcher, onBoundReady]);
 
   const handleLogin = async () => {
     setBusy(true);
@@ -276,7 +298,7 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
         isReregisterMode || !boundDevice || boundDevice.registrationStatus === 'revoked';
       const keys = await generateDeviceBoundKeyPair(
         detectedPlatform,
-        boundDevice?.installationId || details.installationId,
+        details.installationId,
         { keyAlias: alias, forceRotate: shouldRotateKey }
       );
       const nonce = `att-${Date.now()}`;
@@ -462,6 +484,10 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
                 <Text style={[styles.metaText, { color: '#B45309' }]}>
                   Registration {boundDevice.simStatus}: {boundDevice.revocationReason || 'Revoked or reset by administrator. Tap Register & Verify Device to bind this handset again.'}
                 </Text>
+              ) : boundDevice && !isDeviceVerified ? (
+                <Text style={[styles.metaText, { color: '#B45309' }]}>
+                  Verification Required ({boundDevice.simStatus}): SIM or device integrity changed. Register &amp; Verify Device again before marking attendance.
+                </Text>
               ) : boundDevice ? (
                 <Text style={styles.metaText}>
                   Bound Handset: {boundDevice.deviceModel} · Key v{boundDevice.keyVersion} ({boundDevice.keyStorageMechanism})
@@ -478,7 +504,7 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
                     loading={busy}
                     onPress={() => void handleRequestOtp(false)}
                   />
-                ) : (
+                ) : isDeviceVerified ? (
                   <>
                     <NativeButton
                       label="Verify SIM Now"
@@ -488,16 +514,35 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
                       disabled={busy}
                       onPress={() => void handleManualSimCheck()}
                     />
-                    {boundDevice.simStatus !== 'Verified' && (
+                    <NativeButton
+                      label="Report Lost"
+                      icon="cellphone-off"
+                      variant="danger"
+                      compact
+                      disabled={busy}
+                      onPress={() => void handleReportLost()}
+                    />
+                  </>
+                ) : (
+                  <>
+                    {boundDevice.simStatus !== 'Re-registration Pending' && boundDevice.registrationStatus !== 'suspended' && (
                       <NativeButton
-                        label="Re-register"
-                        icon="refresh"
+                        label="Register & Verify Device"
+                        icon="cellphone-key"
                         variant="primary"
                         compact
                         disabled={busy}
                         onPress={() => void handleRequestOtp(true)}
                       />
                     )}
+                    <NativeButton
+                      label="Verify SIM Now"
+                      icon="sim"
+                      variant="secondary"
+                      compact
+                      disabled={busy}
+                      onPress={() => void handleManualSimCheck()}
+                    />
                     <NativeButton
                       label="Report Lost"
                       icon="cellphone-off"

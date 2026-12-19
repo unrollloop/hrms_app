@@ -112,16 +112,7 @@ export async function generateRandomHex(byteCount: number = 8): Promise<string> 
       return hex;
     }
   }
-  nonceSeqCounter = (nonceSeqCounter + 1) % 0xffffffff;
-  const out = new Uint8Array(byteCount);
-  const seed = Date.now() ^ (nonceSeqCounter * 2654435761);
-  for (let i = 0; i < byteCount; i++) {
-    const mixed = ((seed >>> ((i % 4) * 8)) ^ Math.floor(Math.random() * 256)) & 0xff;
-    out[i] = mixed;
-  }
-  return Array.from(out)
-    .map(b => b.toString(16).padStart(2, '0'))
-    .join('');
+  throw new Error('Cryptographically secure random generator is unavailable on this device.');
 }
 
 export async function safeParseJson<T = any>(res: Response): Promise<T> {
@@ -322,11 +313,9 @@ export async function collectNativeAttestationPayload(params: {
       params.nonce
     );
   }
-  return buildPlatformAttestationPayload({
-    platform: params.platform,
-    keyId: params.keyId,
-    nonce: params.nonce,
-  });
+  throw new Error(
+    `Native hardware integrity attestation bridge is unavailable on ${params.platform}. Install a signed native build to register this device.`
+  );
 }
 
 export function buildPlatformAttestationPayload(params: {
@@ -487,4 +476,33 @@ export async function copyTextToClipboard(text: string, label: string = 'Prasad 
     // Clipboard unavailable
   }
   return false;
+}
+
+let cachedInstallationId: string | null = null;
+let cachedAppPlatform: string = 'unknown';
+let cachedAppVersion: string = '1.0.0';
+
+export function setDeviceContextMetadata(params: {
+  installationId?: string | null;
+  platform?: string;
+  appVersion?: string;
+}) {
+  if (params.installationId) cachedInstallationId = String(params.installationId);
+  if (params.platform) cachedAppPlatform = String(params.platform);
+  if (params.appVersion) cachedAppVersion = String(params.appVersion);
+}
+
+export function buildDeviceContextHeaders(override?: {
+  installationId?: string | null;
+  platform?: string;
+  appVersion?: string;
+}): Record<string, string> {
+  const headers: Record<string, string> = {};
+  const installId = override?.installationId || cachedInstallationId;
+  const platform = override?.platform || cachedAppPlatform;
+  const appVersion = override?.appVersion || cachedAppVersion;
+  if (installId) headers['X-Device-Install-Id'] = String(installId).slice(0, 128);
+  if (platform && platform !== 'unknown') headers['X-App-Platform'] = String(platform).slice(0, 32);
+  if (appVersion) headers['X-App-Version'] = String(appVersion).slice(0, 32);
+  return headers;
 }

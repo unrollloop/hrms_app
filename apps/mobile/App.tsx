@@ -33,11 +33,13 @@ import { calculateHaversineDistance } from '@minihrms/geofencing';
 import { MobileChatSection } from './components/MobileChatSection';
 import { DeviceSecurityPanel } from './components/DeviceSecurityPanel';
 import {
+  buildDeviceContextHeaders,
   clearMobileSession,
   getNativeDeviceDetails,
   loadMobileSession,
   safeParseJson,
   saveMobileSession,
+  setDeviceContextMetadata,
   setNativeSecurityBridge,
 } from './components/deviceSecurityClient';
 import {
@@ -54,6 +56,17 @@ import {
 } from './components/SideNavigationDrawer';
 import { AdminModulesSection } from './components/AdminModulesSection';
 import { AttendanceApprovalSection } from './components/AttendanceApprovalSection';
+import {
+  MobileAttendanceManageSection,
+  MobileCampsSection,
+  MobileOverviewHolidaysCard,
+  MobilePayrollSetupCard,
+  MobileRosterSection,
+} from './components/MobileWorkforceModules';
+import {
+  MobileLeaveQuotasCard,
+  MobilePayrollBatchesCard,
+} from './components/MobileLeavePayrollAdmin';
 
 // Keep native splash screen visible until stored session boots
 void SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -66,7 +79,7 @@ const MOBILE_API_BASE =
   'https://minihrms.unrollloop.com';
 
 const SCREEN_TITLES: Record<MobileNavKey, string> = {
-  dashboard: 'Workforce Dashboard',
+  dashboard: 'Hospital Overview',
   attendance: 'Attendance & GPS',
   rosters: 'Duty Rosters',
   leave: 'Leave & Comp-Off',
@@ -209,6 +222,12 @@ export default function App() {
   const [leaveDays, setLeaveDays] = useState('1');
   const [leaveReason, setLeaveReason] = useState('');
   const [selectedPayslip, setSelectedPayslip] = useState<any>(null);
+  const [showCircularModal, setShowCircularModal] = useState(false);
+  const [circNumber, setCircNumber] = useState(`CIRC-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`);
+  const [circTitle, setCircTitle] = useState('');
+  const [circBody, setCircBody] = useState('');
+  const [circMandatory, setCircMandatory] = useState(false);
+  const [circPublishing, setCircPublishing] = useState(false);
 
   // Restore persisted session on launch before hiding native splash screen
   useEffect(() => {
@@ -330,6 +349,11 @@ export default function App() {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${session.token}`,
           'X-Organisation-ID': activeOrgId,
+          ...buildDeviceContextHeaders({
+            installationId: boundDeviceCtx?.device?.installationId || null,
+            platform: Platform.OS,
+            appVersion: Constants.expoConfig?.version || '1.0.0',
+          }),
           ...(init.headers || {}),
         },
       });
@@ -345,8 +369,17 @@ export default function App() {
       }
       return json as T;
     },
-    [session?.token, activeOrgId]
+    [session?.token, activeOrgId, boundDeviceCtx?.device?.installationId]
   );
+
+  // Keep lightweight non-restricted device context headers synced across App & Chat requests
+  useEffect(() => {
+    setDeviceContextMetadata({
+      installationId: boundDeviceCtx?.device?.installationId || null,
+      platform: Platform.OS,
+      appVersion: Constants.expoConfig?.version || '1.0.0',
+    });
+  }, [boundDeviceCtx?.device?.installationId]);
 
   // Unified Sign-In (Email or Phone) + Keystore-Encrypted SharedPreferences Persistence
   const handleLogin = async () => {
@@ -359,7 +392,13 @@ export default function App() {
     try {
       const res = await fetch(`${MOBILE_API_BASE}/api/v1/auth/login`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...buildDeviceContextHeaders({
+            platform: Platform.OS,
+            appVersion: Constants.expoConfig?.version || '1.0.0',
+          }),
+        },
         body: JSON.stringify({
           identifier: cleanIdentifier,
           ...(loginAuthMode === 'phone' ? { phone: cleanIdentifier } : { email: cleanIdentifier }),
@@ -874,13 +913,22 @@ export default function App() {
         <StatusBar barStyle="light-content" backgroundColor="#070D1F" />
         <ScrollView contentContainerStyle={styles.loginScroll} keyboardShouldPersistTaps="handled">
           <View style={styles.loginHero}>
-            <Image
-              source={require('./assets/icon.png')}
-              style={styles.loginLogo}
-              resizeMode="contain"
-            />
-            <Text style={styles.loginBrandTitle}>{BRAND_NAME}</Text>
-            <Text style={styles.loginBrandSub}>Android Native Workforce & Hospital OS</Text>
+            <View
+              style={{
+                backgroundColor: '#FFFFFF',
+                borderRadius: 18,
+                paddingHorizontal: 20,
+                paddingVertical: 12,
+                marginBottom: 8,
+                elevation: 6,
+              }}
+            >
+              <Image
+                source={require('./assets/prasad-netralaya-logo.png')}
+                style={{ width: 220, height: 48 }}
+                resizeMode="contain"
+              />
+            </View>
           </View>
 
           <View
@@ -891,9 +939,9 @@ export default function App() {
                 : { borderColor: 'rgba(165, 180, 252, 0.28)' },
             ]}
           >
-            <Text style={styles.loginHeading}>Workforce Sign-In</Text>
+            <Text style={styles.loginHeading}>Sign In</Text>
             <Text style={styles.loginHelper}>
-              Enter your registered email or mobile number — the login mode adapts automatically as you type.
+              Enter your registered email or mobile number.
             </Text>
 
             {/* Sliding Glass Mode Switcher */}
@@ -1165,9 +1213,9 @@ export default function App() {
               </Text>
             </View>
 
-            <Text style={styles.dashHeading}>Workforce Dashboard</Text>
+            <Text style={styles.dashHeading}>Hospital Overview</Text>
             <Text style={styles.dashSub}>
-              Welcome back, {displayUserName}. Role: {userRoleLabel}
+              Welcome back, {displayUserName} • {userRoleLabel}
             </Text>
 
             <View style={styles.dashActionRow}>
@@ -1222,19 +1270,19 @@ export default function App() {
               </View>
               <View style={styles.kpiCol}>
                 <NativeKpiCard
-                  title="Doctors On Line"
-                  value={doctorBoard.length}
-                  unit="consultants"
-                  subtitle="OPD & OT Cabins Live"
-                  progressPercent={Math.min(100, Math.max(30, doctorBoard.length * 18))}
+                  title="Circulars & Notices"
+                  value={circulars.length}
+                  unit={`${circulars.filter(c => !c.isRead).length} unread`}
+                  subtitle="Hospital Directives"
+                  progressPercent={Math.min(100, Math.max(20, circulars.length * 15))}
                   accentColor={THEME.primary}
-                  icon="stethoscope"
-                  onPress={() => setCurrentTab('doctor-availability')}
+                  icon="bulletin-board"
+                  onPress={() => setCurrentTab('circulars')}
                 />
               </View>
               <View style={styles.kpiCol}>
                 <NativeKpiCard
-                  title="Active Workforce"
+                  title="On Duty Today"
                   value={staffCount}
                   unit="staff"
                   subtitle="Directory & Rosters Live"
@@ -1245,6 +1293,12 @@ export default function App() {
                 />
               </View>
             </View>
+
+            {/* Holidays (2026-2028), Events & Leaves Calendar Card */}
+            <MobileOverviewHolidaysCard
+              apiFetch={apiFetch}
+              canManage={isAdmin}
+            />
 
             {/* Quick Access Native Cards */}
             <NativeCard>
@@ -1362,7 +1416,7 @@ export default function App() {
               <View style={styles.cardRowBetween}>
                 <View style={styles.pillEmerald}>
                   <View style={styles.onlinePulseDot} />
-                  <Text style={styles.pillEmeraldText}>HARDWARE ATTENDANCE TERMINAL</Text>
+                  <Text style={styles.pillEmeraldText}>ATTENDANCE CHECK-IN</Text>
                 </View>
                 <Text style={styles.clockText}>
                   {new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} IST
@@ -1485,6 +1539,11 @@ export default function App() {
               openRequestTrigger={openRegModalTrigger}
               onChanged={() => syncLiveModules(false)}
             />
+
+            <MobileAttendanceManageSection
+              apiFetch={apiFetch}
+              canManage={isAdmin || isHr}
+            />
           </View>
         )}
 
@@ -1552,129 +1611,32 @@ export default function App() {
         {/* SCREEN: DUTY ROSTERS */}
         {currentTab === 'rosters' && (
           <View style={styles.sectionStack}>
-            <NativeCard>
-              <Text style={styles.sectionCardTitle}>SHIFT TEMPLATES ({rosterShifts.length})</Text>
-              {rosterShifts.length === 0 ? (
-                <Text style={styles.mutedText}>No shift templates configured yet.</Text>
-              ) : (
-                rosterShifts.map(sh => (
-                  <View key={sh.id} style={styles.listRow}>
-                    <View style={styles.codeBadge}>
-                      <Text style={styles.codeBadgeText}>{sh.code}</Text>
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.rowTitle}>{sh.name}</Text>
-                      <Text style={styles.mutedText}>
-                        {sh.startTime} – {sh.endTime}
-                      </Text>
-                    </View>
-                    <Text style={styles.statusTag}>{sh.isActive ? 'ACTIVE' : 'OFF'}</Text>
-                  </View>
-                ))
-              )}
-            </NativeCard>
-
-            <NativeCard>
-              <Text style={styles.sectionCardTitle}>PUBLISHED DUTY ASSIGNMENTS ({rosterAssignments.length})</Text>
-              {rosterAssignments.length === 0 ? (
-                <Text style={styles.mutedText}>No duty assignments scheduled yet.</Text>
-              ) : (
-                rosterAssignments.slice(0, 15).map((a: any) => (
-                  <View key={a.id} style={styles.listRow}>
-                    <View style={styles.codeBadge}>
-                      <Text style={styles.codeBadgeText}>{String(a.date || '').slice(5)}</Text>
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.rowTitle}>{a.employeeName || a.shiftName || 'Shift'}</Text>
-                      <Text style={styles.mutedText}>{a.shiftCode || a.shiftId}</Text>
-                    </View>
-                    <Text style={styles.statusTag}>{String(a.status || 'scheduled').toUpperCase()}</Text>
-                  </View>
-                ))
-              )}
-            </NativeCard>
+            <MobileRosterSection
+              shifts={rosterShifts}
+              assignments={rosterAssignments}
+              canManage={isAdmin || isHr}
+              apiFetch={apiFetch}
+              onRefresh={() => syncLiveModules(false)}
+            />
           </View>
         )}
 
-        {/* SCREEN: MEDICAL CAMPS */}
+        {/* SCREEN: MEDICAL CAMPS (BIG CARDS + CREATE NEW CAMP + REGISTER ATTENDEE) */}
         {currentTab === 'camps' && (
           <View style={styles.sectionStack}>
-            {camps.length === 0 ? (
-              <NativeCard>
-                <Text style={styles.sectionHeading}>Outreach Medical Camps</Text>
-                <Text style={styles.mutedText}>No active outreach camps in this organisation.</Text>
-              </NativeCard>
-            ) : (
-              <>
-                <NativeCard>
-                  <Text style={styles.sectionCardTitle}>LIVE OUTREACH CAMP</Text>
-                  <Text style={styles.sectionHeading}>
-                    {camps[selectedCampIdx]?.title || camps[0]?.title}
-                  </Text>
-                  <Text style={styles.mutedText}>
-                    {camps[selectedCampIdx]?.venueName} • {camps[selectedCampIdx]?.address}
-                  </Text>
-                  <Text style={[styles.mutedText, { color: THEME.primary, fontWeight: '700', marginTop: 4 }]}>
-                    {camps[selectedCampIdx]?.campDate} ({camps[selectedCampIdx]?.startTime} – {camps[selectedCampIdx]?.endTime})
-                  </Text>
-                </NativeCard>
-
-                <NativeCard>
-                  <Text style={styles.sectionCardTitle}>TIME SLOTS ({campSlots.length})</Text>
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 }}>
-                    {campSlots.map(sl => (
-                      <View key={sl.id} style={styles.slotCard}>
-                        <Text style={styles.rowTitle}>{sl.slotTime}</Text>
-                        <Text style={{ fontWeight: '900', color: THEME.primary }}>
-                          {sl.bookedCount}/{sl.maxCapacity}
-                        </Text>
-                      </View>
-                    ))}
-                  </View>
-                </NativeCard>
-
-                <NativeCard>
-                  <Text style={styles.sectionCardTitle}>
-                    PATIENT REGISTRATIONS ({campRegistrations.length})
-                  </Text>
-                  <View style={{ flexDirection: 'row', gap: 8, marginVertical: 8 }}>
-                    {(['ALL', 'checked_in', 'registered'] as const).map(f => (
-                      <NativeChip
-                        key={f}
-                        label={f === 'ALL' ? 'All' : f === 'checked_in' ? 'Arrived' : 'Pending'}
-                        active={campFilter === f}
-                        onPress={() => setCampFilter(f)}
-                      />
-                    ))}
-                  </View>
-                  {campRegistrations
-                    .filter(r => campFilter === 'ALL' || r.status === campFilter)
-                    .map(reg => {
-                      const arrived = reg.status === 'checked_in';
-                      return (
-                        <View key={reg.id} style={styles.campRegBox}>
-                          <View style={styles.cardRowBetween}>
-                            <View style={{ flex: 1 }}>
-                              <Text style={styles.rowTitle}>
-                                #{reg.tokenNumber} • {reg.patientName}
-                              </Text>
-                              <Text style={styles.mutedText}>
-                                {reg.age} Yrs • {reg.gender} • {reg.patientPhone}
-                              </Text>
-                            </View>
-                            <NativeButton
-                              label={arrived ? 'Arrived ✓' : 'Check-In'}
-                              variant={arrived ? 'emerald' : 'primary'}
-                              compact
-                              onPress={() => void handleToggleCampCheckIn(reg)}
-                            />
-                          </View>
-                        </View>
-                      );
-                    })}
-                </NativeCard>
-              </>
-            )}
+            <MobileCampsSection
+              camps={camps}
+              selectedCampIdx={selectedCampIdx}
+              onSelectCampIdx={setSelectedCampIdx}
+              campSlots={campSlots}
+              campRegistrations={campRegistrations}
+              campFilter={campFilter}
+              onChangeFilter={setCampFilter}
+              onToggleCheckIn={handleToggleCampCheckIn}
+              canManage={isAdmin || isHr}
+              apiFetch={apiFetch}
+              onRefresh={() => syncLiveModules(false)}
+            />
           </View>
         )}
 
@@ -1746,6 +1708,11 @@ export default function App() {
                 ))
               )}
             </NativeCard>
+            <MobileLeaveQuotasCard
+              apiFetch={apiFetch}
+              canManage={isAdmin || isHr}
+              onRefreshParent={() => syncLiveModules(false)}
+            />
           </View>
         )}
 
@@ -1791,27 +1758,55 @@ export default function App() {
                 );
               })
             )}
+
+            <MobilePayrollBatchesCard
+              apiFetch={apiFetch}
+              canManage={isAdmin || isHr}
+              onRefreshParent={() => syncLiveModules(false)}
+            />
+
+            <MobilePayrollSetupCard
+              apiFetch={apiFetch}
+              canManage={isAdmin || isHr}
+            />
           </View>
         )}
 
         {/* SCREEN: CIRCULARS & NOTICES */}
         {currentTab === 'circulars' && (
           <View style={styles.sectionStack}>
-            <View style={styles.cardRowBetween}>
+            <View style={[styles.cardRowBetween, { flexWrap: 'wrap', gap: 8 }]}>
               <Text style={styles.sectionHeading}>Notifications &amp; Circulars</Text>
-              {circulars.some(c => !c.isRead) && (
-                <NativeButton
-                  label="Mark all read"
-                  icon="check-all"
-                  variant="secondary"
-                  compact
-                  onPress={async () => {
-                    setCirculars(prev => prev.map(item => ({ ...item, isRead: true })));
-                    await apiFetch('/api/v1/notifications/read-all', { method: 'POST' }).catch(() => undefined);
-                    showToast('All notifications marked read');
-                  }}
-                />
-              )}
+              <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                {(isAdmin || isHr) && (
+                  <NativeButton
+                    label="New Circular"
+                    icon="bullhorn-outline"
+                    variant="primary"
+                    compact
+                    onPress={() => {
+                      setCircNumber(`CIRC-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`);
+                      setCircTitle('');
+                      setCircBody('');
+                      setCircMandatory(false);
+                      setShowCircularModal(true);
+                    }}
+                  />
+                )}
+                {circulars.some(c => !c.isRead) && (
+                  <NativeButton
+                    label="Mark all read"
+                    icon="check-all"
+                    variant="secondary"
+                    compact
+                    onPress={async () => {
+                      setCirculars(prev => prev.map(item => ({ ...item, isRead: true })));
+                      await apiFetch('/api/v1/notifications/read-all', { method: 'POST' }).catch(() => undefined);
+                      showToast('All notifications marked read');
+                    }}
+                  />
+                )}
+              </View>
             </View>
             {circulars.length === 0 ? (
               <NativeCard>
@@ -2023,6 +2018,72 @@ export default function App() {
                   onPress={() => void handleApplyLeave()}
                 />
               </View>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* POST NEW CIRCULAR / ANNOUNCEMENT MODAL */}
+      <Modal visible={showCircularModal} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Publish Hospital Circular</Text>
+            <TextInput
+              style={styles.modalInput}
+              placeholder="Reference No. (e.g. CIRC-2026-412)"
+              value={circNumber}
+              onChangeText={setCircNumber}
+            />
+            <TextInput
+              style={styles.modalInput}
+              placeholder="Circular / Announcement Title"
+              value={circTitle}
+              onChangeText={setCircTitle}
+            />
+            <TextInput
+              style={[styles.modalInput, { minHeight: 90, textAlignVertical: 'top' }]}
+              placeholder="Enter full announcement or directive for staff..."
+              value={circBody}
+              onChangeText={setCircBody}
+              multiline
+            />
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+              <Text style={styles.mutedText}>Mandatory Acknowledgement (High Priority)</Text>
+              <Switch value={circMandatory} onValueChange={setCircMandatory} />
+            </View>
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10 }}>
+              <NativeButton label="Cancel" variant="secondary" compact onPress={() => setShowCircularModal(false)} />
+              <NativeButton
+                label="Broadcast"
+                icon="send"
+                compact
+                loading={circPublishing}
+                onPress={async () => {
+                  if (!circTitle.trim() || !circBody.trim()) {
+                    Alert.alert('Required', 'Please enter both title and message content.');
+                    return;
+                  }
+                  setCircPublishing(true);
+                  try {
+                    await apiFetch('/api/v1/communication/circulars', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        circularNumber: circNumber.trim(),
+                        title: circTitle.trim(),
+                        content: circBody.trim(),
+                        isMandatoryAck: circMandatory,
+                      }),
+                    });
+                    setShowCircularModal(false);
+                    showToast('Circular published to all staff');
+                    await syncLiveModules(false);
+                  } catch (err: any) {
+                    Alert.alert('Publish Failed', err?.message || 'Unable to publish circular');
+                  } finally {
+                    setCircPublishing(false);
+                  }
+                }}
+              />
             </View>
           </View>
         </View>

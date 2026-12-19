@@ -49,7 +49,7 @@ export function canUpdateDoctorStatus(
     const startMs = new Date(delegation.startsAt).getTime();
     const expiryMs = new Date(delegation.expiresAt).getTime();
 
-    if (nowMs < startMs || nowMs > expiryMs) return false;
+    if (!Number.isFinite(startMs) || !Number.isFinite(expiryMs) || nowMs < startMs || nowMs > expiryMs) return false;
     return delegation.allowedStatuses.includes(requestedStatus);
   });
 

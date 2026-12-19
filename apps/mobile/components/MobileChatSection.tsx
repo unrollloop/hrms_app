@@ -12,7 +12,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 
-import { safeParseJson } from './deviceSecurityClient';
+import { buildDeviceContextHeaders, safeParseJson } from './deviceSecurityClient';
 
 interface MobileChatSectionProps {
   activeOrgId: string;
@@ -82,6 +82,7 @@ export const MobileChatSection: React.FC<MobileChatSectionProps> = ({
     async <T,>(path: string, opts: RequestInit = {}): Promise<T> => {
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
+        ...buildDeviceContextHeaders({ platform: Platform.OS }),
         ...(opts.headers as Record<string, string> | undefined),
       };
       if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
@@ -137,11 +138,11 @@ export const MobileChatSection: React.FC<MobileChatSectionProps> = ({
         body: JSON.stringify({
           platform: devicePlatform,
           token: `expo-push-${devicePlatform}-${json.user?.id}`,
-          deviceName: `MiniHRMS ${Platform.OS} Device`,
+          deviceName: `Prasad Netralaya ${Platform.OS} Device`,
         }),
       }).catch(() => undefined);
     } catch (err: any) {
-      Alert.alert('Sign-In Error', err.message || 'Unable to connect to MiniHRMS messaging gateway.');
+      Alert.alert('Sign-In Error', err.message || 'Unable to connect to hospital messaging service.');
     } finally {
       setLoggingIn(false);
     }
@@ -340,7 +341,7 @@ export const MobileChatSection: React.FC<MobileChatSectionProps> = ({
     return (
       <View style={styles.card}>
         <Text style={styles.cardLabel}>SECURE INTERNAL MESSAGING AUTHENTICATION</Text>
-        <Text style={styles.title}>Connect to MiniHRMS Chat &amp; Messages</Text>
+        <Text style={styles.title}>Connect to Chat &amp; Messages</Text>
         <Text style={styles.sub}>
           Individual authentication required. Real-time sync supports Android phones, tablets, Chromebooks &amp; iOS.
         </Text>

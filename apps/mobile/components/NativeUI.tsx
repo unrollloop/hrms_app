@@ -11,7 +11,7 @@ import {
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 
 export const BRAND_NAME = 'Prasad Netralaya';
-export const BRAND_SUBTITLE = 'Eye Hospital Workforce OS';
+export const BRAND_SUBTITLE = 'Super Speciality Eye Hospital';
 
 export const THEME = {
   navy: '#0B132B',

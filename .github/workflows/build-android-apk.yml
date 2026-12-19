@@ -27,6 +27,10 @@ on:
           - release
           - debug
 
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build-android-apk:
     name: Build Prasad Netralaya Android APK
@@ -99,7 +103,7 @@ jobs:
           if [ ! -f .npmrc ]; then
             printf "node-linker=hoisted\nshamefully-hoist=true\n" > .npmrc
           fi
-          pnpm install --frozen-lockfile || pnpm install --no-frozen-lockfile
+          pnpm install --frozen-lockfile
 
       - name: Typecheck mobile workspace
         run: pnpm --filter @minihrms/app-mobile run typecheck
@@ -124,12 +128,6 @@ jobs:
           fi
           echo "is_release_signed=true" >> "$GITHUB_OUTPUT"
           echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > app/release.keystore
-          {
-            echo "ORG_GRADLE_PROJECT_MYAPP_UPLOAD_STORE_FILE=release.keystore"
-            echo "ORG_GRADLE_PROJECT_MYAPP_UPLOAD_KEY_ALIAS=${ANDROID_KEY_ALIAS}"
-            echo "ORG_GRADLE_PROJECT_MYAPP_UPLOAD_STORE_PASSWORD=${ANDROID_KEYSTORE_PASSWORD}"
-            echo "ORG_GRADLE_PROJECT_MYAPP_UPLOAD_KEY_PASSWORD=${ANDROID_KEY_PASSWORD}"
-          } >> "$GITHUB_ENV"
           node -e '
             const fs = require("fs");
             const p = "app/build.gradle";
@@ -150,6 +148,10 @@ jobs:
         working-directory: apps/mobile/android
         env:
           INPUT_BUILD_TYPE: ${{ github.event.inputs.build_type }}
+          ORG_GRADLE_PROJECT_MYAPP_UPLOAD_STORE_FILE: release.keystore
+          ORG_GRADLE_PROJECT_MYAPP_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ORG_GRADLE_PROJECT_MYAPP_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_MYAPP_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
           VARIANT="${INPUT_BUILD_TYPE:-release}"
@@ -180,9 +182,17 @@ jobs:
           mkdir -p artifacts
           cp "$APK_PATH" "artifacts/${OUT_NAME}"
           sha256sum "artifacts/${OUT_NAME}" > "artifacts/${OUT_NAME}.sha256"
-          echo "apk_file=artifacts/${OUT_NAME}" >> "$GITHUB_OUTPUT"
-          echo "apk_name=${OUT_NAME}" >> "$GITHUB_OUTPUT"
-          echo "release_tag=v${VERSION}-vc${VCODE}" >> "$GITHUB_OUTPUT"
+          {
+            echo "apk_file<<EOF_APK_FILE"
+            echo "artifacts/${OUT_NAME}"
+            echo "EOF_APK_FILE"
+            echo "apk_name<<EOF_APK_NAME"
+            echo "${OUT_NAME}"
+            echo "EOF_APK_NAME"
+            echo "release_tag<<EOF_TAG"
+            echo "v${VERSION}-vc${VCODE}"
+            echo "EOF_TAG"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v7
@@ -211,13 +221,14 @@ jobs:
           TAG: ${{ needs.build-android-apk.outputs.release_tag }}
           APK_NAME: ${{ needs.build-android-apk.outputs.apk_name }}
           IS_RELEASE_SIGNED: ${{ needs.build-android-apk.outputs.is_release_signed }}
+          BUILD_TYPE: ${{ github.event.inputs.build_type || 'release' }}
           COMMIT_SHA: ${{ github.sha }}
         run: |
           APK="artifacts/${APK_NAME}"
           SUM="artifacts/${APK_NAME}.sha256"
-          EXTRA_FLAG="--latest"
-          if [ "$IS_RELEASE_SIGNED" != "true" ]; then
-            EXTRA_FLAG="--prerelease"
+          EXTRA_FLAG="--prerelease"
+          if [ "$IS_RELEASE_SIGNED" = "true" ] && [ "$BUILD_TYPE" = "release" ]; then
+            EXTRA_FLAG="--latest"
           fi
           if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK" "$SUM" --repo "$GH_REPO" --clobber

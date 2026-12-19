@@ -184,6 +184,7 @@ export interface ShiftDefinition {
   graceMinutes?: number;
   colorHex: string;
   isActive: boolean;
+  appliesToCategories?: string[];
 }
 
 export type RosterStatus = 'draft' | 'published' | 'archived';

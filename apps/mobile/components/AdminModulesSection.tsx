@@ -149,7 +149,7 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
           text: 'Confirm',
           onPress: async () => {
             try {
-              await apiFetch(`/api/v1/centres/${centre.id}/calibrate-geofence`, {
+              await apiFetch(`/api/v1/centres/${encodeURIComponent(centre.id)}/calibrate-geofence`, {
                 method: 'POST',
                 body: JSON.stringify({
                   latitude: locationCoords.latitude,
@@ -174,7 +174,7 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
     }
     try {
       if (editingDoctor) {
-        await apiFetch(`/api/v1/admin/doctors/${editingDoctor.id}`, {
+        await apiFetch(`/api/v1/admin/doctors/${encodeURIComponent(editingDoctor.id)}`, {
           method: 'PUT',
           body: JSON.stringify({
             name: docName.trim(),
@@ -203,7 +203,7 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
 
   const handleToggleDoctorActive = async (doc: any, nextVal: boolean) => {
     try {
-      await apiFetch(`/api/v1/admin/doctors/${doc.id}/status`, {
+      await apiFetch(`/api/v1/admin/doctors/${encodeURIComponent(doc.id)}/status`, {
         method: 'PATCH',
         body: JSON.stringify({ isActive: nextVal }),
       });
@@ -248,7 +248,7 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
           text: 'Assign',
           onPress: async () => {
             try {
-              await apiFetch(`/api/v1/admin/doctor-cabins/${cabin.id}/assign`, {
+              await apiFetch(`/api/v1/admin/doctor-cabins/${encodeURIComponent(cabin.id)}/assign`, {
                 method: 'POST',
                 body: JSON.stringify({
                   doctorMembershipId: doc.membershipId,
@@ -287,8 +287,8 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
             try {
               const endpoint =
                 action === 'reset'
-                  ? `/api/v1/device-security/devices/${device.id}/reset`
-                  : `/api/v1/device-security/devices/${device.id}/status`;
+                  ? `/api/v1/device-security/devices/${encodeURIComponent(device.id)}/reset`
+                  : `/api/v1/device-security/devices/${encodeURIComponent(device.id)}/status`;
               await apiFetch(endpoint, {
                 method: 'POST',
                 body: JSON.stringify({
@@ -310,7 +310,7 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
 
   const handleReregDecision = async (reqId: string, decision: 'approve' | 'reject') => {
     try {
-      await apiFetch(`/api/v1/device-security/reregistration-requests/${reqId}/decision`, {
+      await apiFetch(`/api/v1/device-security/reregistration-requests/${encodeURIComponent(reqId)}/decision`, {
         method: 'POST',
         body: JSON.stringify({
           decision,

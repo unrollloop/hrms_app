@@ -203,10 +203,6 @@ class MiniHrmsDeviceSecurityModule(private val reactContext: ReactApplicationCon
         return
       }
       val decrypted = decryptSession(raw)
-      if (decrypted != null && !raw.startsWith("v1:")) {
-        // Auto-upgrade legacy plaintext session to Keystore-backed AES-256-GCM
-        prefs().edit().putString("persisted_session_json", encryptSession(decrypted)).apply()
-      }
       promise.resolve(decrypted)
     } catch (_: Exception) {
       prefs().edit().remove("persisted_session_json").apply()

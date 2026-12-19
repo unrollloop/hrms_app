@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Image,
   Platform,
   Pressable,
   ScrollView,
@@ -119,8 +120,12 @@ export const SideNavigationDrawer: React.FC<SideNavigationDrawerProps> = ({
     <View style={styles.container}>
       {/* Brand Header */}
       <View style={styles.brandHeader}>
-        <View style={styles.brandBadge}>
-          <MaterialCommunityIcons name="eye-check-outline" size={24} color="#FFFFFF" />
+        <View style={[styles.brandBadge, { backgroundColor: '#FFFFFF', padding: 4 }]}>
+          <Image
+            source={require('../assets/icon.png')}
+            style={{ width: 32, height: 32 }}
+            resizeMode="contain"
+          />
         </View>
         <View style={{ flex: 1 }}>
           <Text style={styles.brandTitle} numberOfLines={1}>
@@ -233,7 +238,7 @@ export const SideNavigationDrawer: React.FC<SideNavigationDrawerProps> = ({
         })}
       </ScrollView>
 
-      {/* Sign Out & Cloud Version Footer */}
+      {/* Sign Out Footer */}
       <View style={styles.footer}>
         <View style={styles.signOutWrap}>
           <Pressable
@@ -247,11 +252,6 @@ export const SideNavigationDrawer: React.FC<SideNavigationDrawerProps> = ({
             <MaterialCommunityIcons name="logout" size={18} color="#FFFFFF" />
             <Text style={styles.signOutText}>Sign Out</Text>
           </Pressable>
-        </View>
-        <View style={styles.statusFooter}>
-          <View style={styles.statusDot} />
-          <Text style={styles.statusLabel}>Android Native v1.0.0</Text>
-          <Text style={styles.statusEdge}>Cloud Live</Text>
         </View>
       </View>
     </View>

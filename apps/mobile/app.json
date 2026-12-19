@@ -23,8 +23,8 @@
       "requireFullScreen": false,
       "bundleIdentifier": "com.unrollloop.minihrms.staff",
       "infoPlist": {
-        "NSCameraUsageDescription": "MiniHRMS requires camera access for live verified attendance selfie capture.",
-        "NSLocationWhenInUseUsageDescription": "MiniHRMS requires GPS location to verify hospital geofence perimeter presence.",
+        "NSCameraUsageDescription": "Prasad Netralaya requires camera access for live verified attendance selfie capture.",
+        "NSLocationWhenInUseUsageDescription": "Prasad Netralaya requires GPS location to verify hospital geofence perimeter presence.",
         "ITSAppUsesNonExemptEncryption": false,
         "UIRequiresFullScreen": false
       }
@@ -58,7 +58,8 @@
           "cameraPermission": "MiniHRMS requires camera access for verified attendance selfie capture."
         }
       ],
-      "./plugins/withMiniHrmsDeviceSecurity"
+      "./plugins/withMiniHrmsDeviceSecurity",
+      "./plugins/withSslPinning"
     ],
     "extra": {
       "apiBaseUrl": "https://minihrms.unrollloop.com",

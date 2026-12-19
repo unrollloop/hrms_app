@@ -18,6 +18,10 @@ on:
       - '.github/workflows/build-ios-debug.yml'
   workflow_dispatch:
 
+concurrency:
+  group: ios-debug-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build-ios-debug:
     name: Build Prasad Netralaya iOS Debug
@@ -30,6 +34,7 @@ jobs:
       release_tag: ${{ steps.pkg.outputs.release_tag }}
       ipa_name: ${{ steps.pkg.outputs.ipa_name }}
       sim_name: ${{ steps.pkg.outputs.sim_name }}
+      signed_status: ${{ steps.pkg.outputs.signed_status }}
 
     env:
       CI: '1'
@@ -64,7 +69,7 @@ jobs:
           if [ ! -f .npmrc ]; then
             printf "node-linker=hoisted\nshamefully-hoist=true\n" > .npmrc
           fi
-          pnpm install --frozen-lockfile || pnpm install --no-frozen-lockfile
+          pnpm install --frozen-lockfile
 
       - name: Typecheck mobile workspace
         run: pnpm --filter @minihrms/app-mobile run typecheck
@@ -112,11 +117,15 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             build
 
-      - name: Package .ipa and Simulator .app.zip
+      - name: Package .ipa and Simulator .app.zip (optional signed Ad Hoc when secrets exist)
         id: pkg
+        env:
+          IOS_CERT_B64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+          IOS_CERT_PASS: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+          IOS_PROFILE_B64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
         run: |
           VERSION=$(node -e "console.log(require('./apps/mobile/app.json').expo.version)")
-          VCODE=$(node -e "console.log(require('./apps/mobile/app.json').expo.android.versionCode)")
+          VCODE=$(node -e "const a = require('./apps/mobile/app.json').expo; console.log((a.ios && a.ios.buildNumber) || (a.android && a.android.versionCode) || '1')")
           mkdir -p artifacts
 
           DEVICE_APP=$(find apps/mobile/ios/build-device/Build/Products/Debug-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
@@ -124,10 +133,46 @@ jobs:
             echo "No Debug-iphoneos .app produced" >&2
             exit 1
           fi
+
           rm -rf Payload
           mkdir -p Payload
           cp -R "$DEVICE_APP" Payload/
-          IPA_NAME="prasad-netralaya-v${VERSION}-vc${VCODE}-ios-debug-unsigned.ipa"
+          APP_BUNDLE="Payload/$(basename "$DEVICE_APP")"
+
+          if [ -n "$IOS_CERT_B64" ] && [ -n "$IOS_CERT_PASS" ] && [ -n "$IOS_PROFILE_B64" ]; then
+            echo "Signing secrets detected — embedding provisioning profile and signing IPA..."
+            CERT_PATH="$RUNNER_TEMP/dist.p12"
+            PROV_PATH="$RUNNER_TEMP/profile.mobileprovision"
+            KEYCHAIN_PATH="$RUNNER_TEMP/signing.keychain-db"
+            KEYCHAIN_PASS="$(uuidgen)"
+
+            echo "$IOS_CERT_B64" | base64 --decode > "$CERT_PATH"
+            echo "$IOS_PROFILE_B64" | base64 --decode > "$PROV_PATH"
+
+            security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+            security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+            security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+            security import "$CERT_PATH" -P "$IOS_CERT_PASS" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+            security list-keychains -d user -s "$KEYCHAIN_PATH"
+
+            cp "$PROV_PATH" "${APP_BUNDLE}/embedded.mobileprovision"
+            security cms -D -i "$PROV_PATH" > "$RUNNER_TEMP/profile.plist"
+            /usr/libexec/PlistBuddy -x -c 'Print :Entitlements' "$RUNNER_TEMP/profile.plist" > "$RUNNER_TEMP/entitlements.plist"
+            SIGN_IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | head -n 1 | sed -n 's/.*"\(.*\)".*/\1/p')
+            if [ -z "$SIGN_IDENTITY" ]; then
+              echo "No valid codesigning identity found in imported .p12" >&2
+              exit 1
+            fi
+            codesign --force --sign "$SIGN_IDENTITY" --entitlements "$RUNNER_TEMP/entitlements.plist" --timestamp=none "$APP_BUNDLE"
+            IPA_NAME="prasad-netralaya-v${VERSION}-vc${VCODE}-ios-signed.ipa"
+            SIGNED_STATUS="signed"
+          else
+            echo "No iOS signing secrets configured — packaging unsigned IPA (sideload with Sideloadly/AltStore/Xcode)."
+            IPA_NAME="prasad-netralaya-v${VERSION}-vc${VCODE}-ios-debug-unsigned.ipa"
+            SIGNED_STATUS="unsigned"
+          fi
+
           zip -qr "artifacts/${IPA_NAME}" Payload
           rm -rf Payload
 
@@ -140,9 +185,28 @@ jobs:
           ABS_ART="$(pwd)/artifacts/${SIM_NAME}"
           (cd "$(dirname "$SIM_APP")" && zip -qr "$ABS_ART" "$(basename "$SIM_APP")")
 
-          echo "ipa_name=${IPA_NAME}" >> "$GITHUB_OUTPUT"
-          echo "sim_name=${SIM_NAME}" >> "$GITHUB_OUTPUT"
-          echo "release_tag=ios-v${VERSION}-vc${VCODE}" >> "$GITHUB_OUTPUT"
+          {
+            echo "ipa_name<<EOF_IPA"
+            echo "${IPA_NAME}"
+            echo "EOF_IPA"
+            echo "sim_name<<EOF_SIM"
+            echo "${SIM_NAME}"
+            echo "EOF_SIM"
+            echo "signed_status<<EOF_STAT"
+            echo "${SIGNED_STATUS}"
+            echo "EOF_STAT"
+            echo "release_tag<<EOF_TAG"
+            echo "ios-v${VERSION}-vc${VCODE}"
+            echo "EOF_TAG"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Clean up transient iOS signing materials
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/signing.keychain-db" ]; then
+            security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+          fi
+          rm -f "$RUNNER_TEMP/dist.p12" "$RUNNER_TEMP/profile.mobileprovision" "$RUNNER_TEMP/profile.plist" "$RUNNER_TEMP/entitlements.plist"
 
       - name: Upload iOS Debug Artifacts
         uses: actions/upload-artifact@v7
@@ -171,17 +235,25 @@ jobs:
           TAG: ${{ needs.build-ios-debug.outputs.release_tag }}
           IPA_NAME: ${{ needs.build-ios-debug.outputs.ipa_name }}
           SIM_NAME: ${{ needs.build-ios-debug.outputs.sim_name }}
+          SIGNED_STATUS: ${{ needs.build-ios-debug.outputs.signed_status }}
           COMMIT_SHA: ${{ github.sha }}
         run: |
           IPA="artifacts/${IPA_NAME}"
           SIM="artifacts/${SIM_NAME}"
+          if [ "$SIGNED_STATUS" = "signed" ]; then
+            REL_TITLE="Prasad Netralaya iOS Signed (${TAG})"
+            REL_NOTES="Signed Ad Hoc iOS IPA (installable via OTA link / IPA Installer on registered UDIDs) and Simulator .app build from ${COMMIT_SHA}."
+          else
+            REL_TITLE="Prasad Netralaya iOS Debug (${TAG})"
+            REL_NOTES="Unsigned iOS Debug IPA (sideload via Sideloadly / AltStore / Xcode) and Simulator .app build from ${COMMIT_SHA}."
+          fi
           if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
             gh release upload "$TAG" "$IPA" "$SIM" --repo "$GH_REPO" --clobber
           else
             gh release create "$TAG" "$IPA" "$SIM" \
               --repo "$GH_REPO" \
               --target "$COMMIT_SHA" \
-              --title "Prasad Netralaya iOS Debug (${TAG})" \
-              --notes "Unsigned iOS Debug IPA (sideload via Sideloadly / AltStore / Xcode) and Simulator .app build from ${COMMIT_SHA}." \
+              --title "$REL_TITLE" \
+              --notes "$REL_NOTES" \
               --prerelease
           fi

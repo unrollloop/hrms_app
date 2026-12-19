@@ -36,6 +36,7 @@ import {
   clearMobileSession,
   getNativeDeviceDetails,
   loadMobileSession,
+  safeParseJson,
   saveMobileSession,
   setNativeSecurityBridge,
 } from './components/deviceSecurityClient';
@@ -79,6 +80,7 @@ const SCREEN_TITLES: Record<MobileNavKey, string> = {
   'admin-doctors': 'Doctor Directory',
   'admin-doctor-cabins': 'Doctor Cabins',
   'device-security': 'Device & SIM Governance',
+  biometrics: 'Biometrics (EasyTimePro)',
   audit: 'Operational Audit Log',
   settings: 'Organisation Settings',
 };
@@ -92,6 +94,7 @@ interface MobileSession {
   activeMembershipId: string;
   roles: string[];
   permissions?: string[];
+  enabledModules?: string[];
 }
 
 const showToast = (msg: string) => {
@@ -178,6 +181,7 @@ export default function App() {
   const [pendingPunchType, setPendingPunchType] = useState<
     'check_in' | 'break_start' | 'break_end' | 'check_out' | null
   >(null);
+  const [cameraReady, setCameraReady] = useState(false);
   const [capturingSelfie, setCapturingSelfie] = useState(false);
 
   // Live Hospital Data
@@ -362,8 +366,8 @@ export default function App() {
           password: loginPassword,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Authentication failed');
+      const data = await safeParseJson<any>(res);
+      if (!res.ok) throw new Error(data.error || `Authentication failed (${res.status})`);
       const nextSession: MobileSession = {
         token: data.token,
         user: data.user,
@@ -374,6 +378,7 @@ export default function App() {
         activeMembershipId: data.activeMembershipId || data.memberships?.[0]?.id || '',
         roles: data.roles || [],
         permissions: data.permissions || [],
+        enabledModules: Array.isArray(data.enabledModules) ? data.enabledModules : [],
       };
       setSession(nextSession);
       await saveMobileSession(nextSession);
@@ -434,6 +439,7 @@ export default function App() {
         activeMembershipId: data.activeMembershipId || nextOrg.id,
         roles: data.roles,
         permissions: Array.isArray(data.permissions) ? data.permissions : [],
+        enabledModules: Array.isArray(data.enabledModules) ? data.enabledModules : session.enabledModules,
       };
       setSession(updatedSession);
       await saveMobileSession(updatedSession);
@@ -577,13 +583,17 @@ export default function App() {
         if (cancelled || !res?.orgContext) return;
         const nextRoles = Array.isArray(res.orgContext.roles) ? res.orgContext.roles : session.roles;
         const nextPerms = Array.isArray(res.orgContext.permissions) ? res.orgContext.permissions : (session.permissions || []);
+        const nextEnabledModules = Array.isArray(res.orgContext.enabledModules)
+          ? res.orgContext.enabledModules
+          : (session.enabledModules || []);
         setSession(prev => {
           if (!prev) return prev;
           const unchanged =
             JSON.stringify(prev.roles || []) === JSON.stringify(nextRoles) &&
-            JSON.stringify(prev.permissions || []) === JSON.stringify(nextPerms);
+            JSON.stringify(prev.permissions || []) === JSON.stringify(nextPerms) &&
+            JSON.stringify(prev.enabledModules || []) === JSON.stringify(nextEnabledModules);
           if (unchanged) return prev;
-          const updated = { ...prev, roles: nextRoles, permissions: nextPerms };
+          const updated = { ...prev, roles: nextRoles, permissions: nextPerms, enabledModules: nextEnabledModules };
           void saveMobileSession(updated);
           return updated;
         });
@@ -679,11 +689,12 @@ export default function App() {
       );
       return;
     }
+    setCameraReady(false);
     setPendingPunchType(type);
   };
 
   const handleCaptureSelfieAndPunch = async () => {
-    if (!pendingPunchType) return;
+    if (!pendingPunchType || !cameraReady) return;
     setCapturingSelfie(true);
     try {
       let selfieBase64: string | undefined;
@@ -1040,6 +1051,7 @@ export default function App() {
     currentTab === 'admin-doctors' ||
     currentTab === 'admin-doctor-cabins' ||
     currentTab === 'device-security' ||
+    currentTab === 'biometrics' ||
     currentTab === 'audit' ||
     currentTab === 'settings';
 
@@ -1053,6 +1065,7 @@ export default function App() {
       isAdmin={isAdmin}
       isHr={isHr}
       permissions={sessionPermissions}
+      enabledModules={session.enabledModules}
       unreadMessagesCount={mobileChatUnread}
       hasMultipleOrgs={(session.memberships || []).length > 1}
       onSwitchOrg={() => void handleSwitchOrg()}
@@ -1847,7 +1860,6 @@ export default function App() {
                           const ALLOWED_NAV_TABS: MobileNavKey[] = [
                             'dashboard',
                             'attendance',
-                            'employees',
                             'doctor-availability',
                             'rosters',
                             'leave',
@@ -1855,6 +1867,16 @@ export default function App() {
                             'payroll',
                             'circulars',
                             'messages',
+                            ...(isHr ? (['employees', 'audit'] as MobileNavKey[]) : []),
+                            ...(isAdmin
+                              ? ([
+                                  'centres',
+                                  'admin-doctors',
+                                  'admin-doctor-cabins',
+                                  'device-security',
+                                  'settings',
+                                ] as MobileNavKey[])
+                              : []),
                           ];
                           const targetTab = ALLOWED_NAV_TABS.includes(circ.deepLink as MobileNavKey)
                             ? (circ.deepLink as MobileNavKey)
@@ -1910,10 +1932,17 @@ export default function App() {
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Live Selfie Verification</Text>
             <Text style={styles.mutedText}>
-              Align your face inside the frame for your Android Keystore signed punch.
+              {cameraReady
+                ? 'Align your face inside the frame for your Android Keystore signed punch.'
+                : 'Initializing front camera...'}
             </Text>
             <View style={styles.cameraBox}>
-              <CameraView ref={cameraRef} style={{ flex: 1 }} facing="front" />
+              <CameraView
+                ref={cameraRef}
+                style={{ flex: 1 }}
+                facing="front"
+                onCameraReady={() => setCameraReady(true)}
+              />
             </View>
             <View style={{ flexDirection: 'row', gap: 10 }}>
               <View style={{ flex: 1 }}>
@@ -1921,13 +1950,17 @@ export default function App() {
                   label="Cancel"
                   variant="secondary"
                   disabled={capturingSelfie}
-                  onPress={() => setPendingPunchType(null)}
+                  onPress={() => {
+                    setCameraReady(false);
+                    setPendingPunchType(null);
+                  }}
                 />
               </View>
               <View style={{ flex: 1 }}>
                 <NativeButton
-                  label="Capture & Punch"
+                  label={cameraReady ? 'Capture & Punch' : 'Starting Camera...'}
                   icon="camera"
+                  disabled={!cameraReady}
                   loading={capturingSelfie}
                   onPress={() => void handleCaptureSelfieAndPunch()}
                 />

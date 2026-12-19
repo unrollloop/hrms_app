@@ -37,6 +37,7 @@ import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.PrivateKey
+import java.security.SecureRandom
 import java.security.Signature
 import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
@@ -473,6 +474,18 @@ class MiniHrmsDeviceSecurityModule(private val reactContext: ReactApplicationCon
       promise.resolve(map)
     } catch (e: Exception) {
       promise.reject("ATTESTATION_ERROR", e.message, e)
+    }
+  }
+
+  @ReactMethod
+  fun getRandomBytesHex(byteCount: Int, promise: Promise) {
+    try {
+      val safeLen = byteCount.coerceIn(1, 64)
+      val bytes = ByteArray(safeLen)
+      SecureRandom().nextBytes(bytes)
+      promise.resolve(bytes.joinToString("") { "%02x".format(it) })
+    } catch (e: Exception) {
+      promise.reject("RANDOM_ERROR", e.message, e)
     }
   }
 

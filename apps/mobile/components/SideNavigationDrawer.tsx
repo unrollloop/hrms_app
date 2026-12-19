@@ -25,6 +25,7 @@ export type MobileNavKey =
   | 'admin-doctors'
   | 'admin-doctor-cabins'
   | 'device-security'
+  | 'biometrics'
   | 'audit'
   | 'settings';
 
@@ -35,6 +36,7 @@ export interface DrawerItemDef {
   adminOnly?: boolean;
   hrAllowed?: boolean;
   requiredPermissions?: string[];
+  requiredModuleKey?: string;
 }
 
 export interface DrawerSectionDef {
@@ -65,6 +67,7 @@ export const DRAWER_SECTIONS: DrawerSectionDef[] = [
       { key: 'admin-doctors', label: 'Doctor Directory', icon: 'doctor', adminOnly: true, requiredPermissions: ['settings:manage', 'staff:write'] },
       { key: 'admin-doctor-cabins', label: 'Doctor Cabins', icon: 'door-open', adminOnly: true, requiredPermissions: ['settings:manage', 'centre:manage'] },
       { key: 'device-security', label: 'Device & SIM Governance', icon: 'cellphone-lock', adminOnly: true, requiredPermissions: ['attendance:correct', 'settings:manage'] },
+      { key: 'biometrics', label: 'Biometrics (EasyTimePro)', icon: 'fingerprint', adminOnly: true, hrAllowed: true, requiredPermissions: ['attendance:correct', 'settings:manage'], requiredModuleKey: 'biometrics' },
       { key: 'audit', label: 'Operational Audit Log', icon: 'shield-check-outline', adminOnly: true, hrAllowed: true, requiredPermissions: ['audit:view'] },
       { key: 'settings', label: 'Organisation Settings', icon: 'cog-outline', adminOnly: true, requiredPermissions: ['settings:manage'] },
     ],
@@ -80,6 +83,7 @@ interface SideNavigationDrawerProps {
   isAdmin: boolean;
   isHr: boolean;
   permissions?: string[];
+  enabledModules?: string[];
   unreadMessagesCount: number;
   hasMultipleOrgs: boolean;
   onSwitchOrg: () => void;
@@ -96,6 +100,7 @@ export const SideNavigationDrawer: React.FC<SideNavigationDrawerProps> = ({
   isAdmin,
   isHr,
   permissions = [],
+  enabledModules,
   unreadMessagesCount,
   hasMultipleOrgs,
   onSwitchOrg,
@@ -168,6 +173,9 @@ export const SideNavigationDrawer: React.FC<SideNavigationDrawerProps> = ({
       <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
         {DRAWER_SECTIONS.map(section => {
           const visibleItems = section.items.filter(item => {
+            if (item.requiredModuleKey && (!Array.isArray(enabledModules) || !enabledModules.includes(item.requiredModuleKey))) {
+              return false;
+            }
             if (!item.adminOnly) return true;
             if (isAdmin) return true;
             if (item.hrAllowed && isHr) return true;

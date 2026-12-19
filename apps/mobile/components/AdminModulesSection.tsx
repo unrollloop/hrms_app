@@ -51,6 +51,9 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
   const [devices, setDevices] = useState<any[]>([]);
   const [reregRequests, setReregRequests] = useState<any[]>([]);
   const [orgPolicy, setOrgPolicy] = useState<any>(null);
+  const [bioConfig, setBioConfig] = useState<any>(null);
+  const [bioTerminals, setBioTerminals] = useState<any[]>([]);
+  const [bioInbound, setBioInbound] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [orgProfile, setOrgProfile] = useState<any>(null);
   const [modulesList, setModulesList] = useState<any[]>([]);
@@ -103,6 +106,15 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
         setDevices(Array.isArray(devs) ? devs : []);
         setReregRequests(Array.isArray(reqs) ? reqs : []);
         setOrgPolicy(pol);
+      } else if (currentTab === 'biometrics') {
+        const [cfg, terms, inb] = await Promise.all([
+          apiFetch<any>('/api/v1/biometrics/config').catch(() => null),
+          apiFetch<any[]>('/api/v1/biometrics/terminals').catch(() => []),
+          apiFetch<any[]>('/api/v1/biometrics/inbound?syncStatus=staged_pending_review').catch(() => []),
+        ]);
+        setBioConfig(cfg);
+        setBioTerminals(Array.isArray(terms) ? terms : []);
+        setBioInbound(Array.isArray(inb) ? inb : []);
       } else if (currentTab === 'audit') {
         const res = await apiFetch<any[]>('/api/v1/audit/logs').catch(() => []);
         setAuditLogs(Array.isArray(res) ? res : []);
@@ -672,6 +684,117 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
               </View>
             </NativeCard>
           ))}
+        </>
+      )}
+
+      {/* EASYTIMEPRO / BIOMETRICS INBOUND (DYNAMIC BACKEND PLUG-IN) */}
+      {currentTab === 'biometrics' && (
+        <>
+          <Text style={styles.heading}>Biometrics Inbound (EasyTimePro)</Text>
+          <NativeCard style={styles.itemCard}>
+            <Text style={styles.itemTitle}>Connector Status</Text>
+            <Text style={styles.subText}>
+              Pending: {bioConfig?.counts?.pendingReview ?? 0} • Unmapped PINs: {bioConfig?.counts?.unmappedPins ?? 0} • Promoted: {bioConfig?.counts?.promoted ?? 0}
+            </Text>
+            <Text style={styles.monoCoord}>
+              ADMS: {bioConfig?.endpoints?.admsCdataUrl || 'https://minihrms.unrollloop.com/iclock/cdata'}
+            </Text>
+            <Text style={styles.monoCoord}>
+              Webhook: {bioConfig?.endpoints?.webhookUrl || 'https://minihrms.unrollloop.com/api/v1/biometrics/ingest/webhook'}
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+              <NativeButton
+                label="Promote All Matched"
+                icon="check-all"
+                variant="emerald"
+                compact
+                onPress={async () => {
+                  try {
+                    const res = await apiFetch<any>('/api/v1/biometrics/inbound/promote-bulk', {
+                      method: 'POST',
+                      body: JSON.stringify({}),
+                    });
+                    showFeedback('Promoted', `Promoted ${res.promoted || 0} matched punches.`);
+                    await loadTabData();
+                    await onRefreshParent();
+                  } catch (err: any) {
+                    Alert.alert('Promote Error', err?.message || 'Could not promote punches');
+                  }
+                }}
+              />
+              <NativeButton
+                label="Refresh"
+                icon="refresh"
+                variant="secondary"
+                compact
+                onPress={() => void loadTabData()}
+              />
+            </View>
+          </NativeCard>
+
+          <Text style={styles.subHeading}>Registered Terminals ({bioTerminals.length})</Text>
+          {bioTerminals.length === 0 ? (
+            <NativeCard style={styles.itemCard}>
+              <Text style={styles.subText}>No eSSL/ZKTeco terminals registered yet. Register terminal SN from Web Admin or ADMS setup.</Text>
+            </NativeCard>
+          ) : (
+            bioTerminals.map(t => (
+              <NativeCard key={t.id} style={styles.itemCard}>
+                <Text style={styles.itemTitle}>{t.name} ({t.serialNumber})</Text>
+                <Text style={styles.subText}>
+                  Status: {t.status} • Punches: {t.totalPunchesReceived || 0} • Protocol: {String(t.protocol || '').toUpperCase()}
+                </Text>
+              </NativeCard>
+            ))
+          )}
+
+          <Text style={styles.subHeading}>Pending Inbound Punches ({bioInbound.length})</Text>
+          {bioInbound.length === 0 ? (
+            <NativeCard style={styles.itemCard}>
+              <Text style={styles.subText}>No pending biometric punches awaiting verification.</Text>
+            </NativeCard>
+          ) : (
+            bioInbound.map(row => (
+              <NativeCard key={row.id} style={styles.itemCard}>
+                <Text style={styles.itemTitle}>
+                  {row.matchedEmployeeName || `Unmapped PIN ${row.biometricPin}`} • {String(row.normalizedEventType || '').replace('_', ' ').toUpperCase()}
+                </Text>
+                <Text style={styles.subText}>
+                  {new Date(row.punchTimeUtc).toLocaleString()} • {row.verifyMode} • {row.deviceSerialNumber}
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                  {row.mappingStatus === 'matched' && (
+                    <NativeButton
+                      label="Promote"
+                      icon="check"
+                      variant="emerald"
+                      compact
+                      onPress={async () => {
+                        try {
+                          await apiFetch(`/api/v1/biometrics/inbound/${row.id}/promote`, { method: 'POST' });
+                          showFeedback('Promoted', 'Punch added to attendance register.');
+                          await loadTabData();
+                          await onRefreshParent();
+                        } catch (err: any) {
+                          Alert.alert('Promote Error', err?.message || 'Could not promote punch');
+                        }
+                      }}
+                    />
+                  )}
+                  <NativeButton
+                    label="Ignore"
+                    icon="close"
+                    variant="danger"
+                    compact
+                    onPress={async () => {
+                      await apiFetch(`/api/v1/biometrics/inbound/${row.id}/ignore`, { method: 'POST' }).catch(() => {});
+                      await loadTabData();
+                    }}
+                  />
+                </View>
+              </NativeCard>
+            ))
+          )}
         </>
       )}
 

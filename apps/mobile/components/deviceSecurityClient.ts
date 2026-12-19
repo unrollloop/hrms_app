@@ -46,6 +46,7 @@ export interface NativeSecurityBridge {
     carrierDescriptors: MobileSimSlotInput[];
   }>;
   getAttestationPayload(keyAlias: string, nonce: string): Promise<any>;
+  getRandomBytesHex?(byteCount: number): Promise<string>;
   saveStoredSession?(sessionJson: string): Promise<boolean>;
   getStoredSession?(): Promise<string | null>;
   clearStoredSession?(): Promise<boolean>;
@@ -63,18 +64,82 @@ export function setNativeSecurityBridge(
   androidPermsRef = permissionsAndroid || null;
 }
 
+const BASE64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
 function bytesToBase64Url(bytes: Uint8Array): string {
-  let binary = '';
-  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i];
+    const hasB1 = i + 1 < bytes.length;
+    const hasB2 = i + 2 < bytes.length;
+    const b1 = hasB1 ? bytes[i + 1] : 0;
+    const b2 = hasB2 ? bytes[i + 2] : 0;
+    const triplet = (b0 << 16) | (b1 << 8) | b2;
+    out += BASE64_CHARS[(triplet >> 18) & 0x3f];
+    out += BASE64_CHARS[(triplet >> 12) & 0x3f];
+    if (hasB1) out += BASE64_CHARS[(triplet >> 6) & 0x3f];
+    if (hasB2) out += BASE64_CHARS[triplet & 0x3f];
+  }
+  return out.replace(/\+/g, '-').replace(/\//g, '_');
+}
+
+function encodeUtf8Bytes(input: string): Uint8Array {
+  if (typeof TextEncoder !== 'undefined') {
+    return new TextEncoder().encode(input);
+  }
+  const encoded = unescape(encodeURIComponent(input));
+  const out = new Uint8Array(encoded.length);
+  for (let i = 0; i < encoded.length; i++) {
+    out[i] = encoded.charCodeAt(i);
+  }
+  return out;
+}
+
+let nonceSeqCounter = 0;
+
+export async function generateRandomHex(byteCount: number = 8): Promise<string> {
+  const webCrypto = (globalThis as any)?.crypto;
+  if (webCrypto && typeof webCrypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(byteCount);
+    webCrypto.getRandomValues(bytes);
+    return Array.from(bytes)
+      .map(b => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  if (nativeBridgeRef?.getRandomBytesHex) {
+    const hex = await nativeBridgeRef.getRandomBytesHex(byteCount).catch(() => null);
+    if (hex && hex.length >= byteCount * 2) {
+      return hex;
+    }
+  }
+  nonceSeqCounter = (nonceSeqCounter + 1) % 0xffffffff;
+  const out = new Uint8Array(byteCount);
+  const seed = Date.now() ^ (nonceSeqCounter * 2654435761);
+  for (let i = 0; i < byteCount; i++) {
+    const mixed = ((seed >>> ((i % 4) * 8)) ^ Math.floor(Math.random() * 256)) & 0xff;
+    out[i] = mixed;
+  }
+  return Array.from(out)
+    .map(b => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+export async function safeParseJson<T = any>(res: Response): Promise<T> {
+  try {
+    return (await res.json()) as T;
+  } catch {
+    return {} as T;
+  }
 }
 
 export function createInstallationUuid(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
+  const webCrypto = (globalThis as any)?.crypto;
+  if (webCrypto && typeof webCrypto.randomUUID === 'function') {
+    return webCrypto.randomUUID();
   }
-  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
-    const bytes = crypto.getRandomValues(new Uint8Array(16));
+  if (webCrypto && typeof webCrypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16);
+    webCrypto.getRandomValues(bytes);
     const hex = Array.from(bytes)
       .map(b => b.toString(16).padStart(2, '0'))
       .join('');
@@ -172,16 +237,17 @@ export async function generateDeviceBoundKeyPair(
     throw new Error('Hardware AndroidKeyStore security bridge is unavailable in this build.');
   }
 
-  if (typeof crypto === 'undefined' || !crypto.subtle) {
+  const webCrypto = (globalThis as any)?.crypto;
+  if (typeof webCrypto === 'undefined' || !webCrypto.subtle) {
     throw new Error('Hardware Keystore bridge unavailable on this device runtime.');
   }
 
-  const keyPair = await crypto.subtle.generateKey(
+  const keyPair = await webCrypto.subtle.generateKey(
     { name: 'ECDSA', namedCurve: 'P-256' },
     true,
     ['sign', 'verify']
   );
-  const publicJwk = await crypto.subtle.exportKey('jwk', keyPair.publicKey);
+  const publicJwk = await webCrypto.subtle.exportKey('jwk', keyPair.publicKey);
   return {
     installationId: existingInstallationId || createInstallationUuid(),
     platform,
@@ -208,13 +274,14 @@ export async function signAttendancePayload(
     keyOrMaterial && typeof keyOrMaterial === 'object' && 'privateKey' in keyOrMaterial
       ? keyOrMaterial.privateKey
       : (keyOrMaterial as CryptoKey);
-  if (!cryptoKey || typeof crypto === 'undefined' || !crypto.subtle) {
+  const webCrypto = (globalThis as any)?.crypto;
+  if (!cryptoKey || typeof webCrypto === 'undefined' || !webCrypto.subtle) {
     throw new Error('No signing key available for mobile attendance punch.');
   }
-  const sig = await crypto.subtle.sign(
+  const sig = await webCrypto.subtle.sign(
     { name: 'ECDSA', hash: 'SHA-256' },
     cryptoKey,
-    new TextEncoder().encode(message)
+    encodeUtf8Bytes(message)
   );
   return bytesToBase64Url(new Uint8Array(sig));
 }
@@ -327,15 +394,12 @@ export async function signedMobilePunch(params: {
     method: 'POST',
     body: JSON.stringify({ deviceId: params.deviceId }),
   });
-  const credJson = await credRes.json();
+  const credJson = await safeParseJson<any>(credRes);
   if (!credRes.ok) {
-    throw new Error(credJson.error || 'Could not obtain mobile attendance credential');
+    throw new Error(credJson.error || `Could not obtain mobile attendance credential (${credRes.status})`);
   }
 
-  const randBytes = crypto.getRandomValues(new Uint8Array(8));
-  const randHex = Array.from(randBytes)
-    .map(b => b.toString(16).padStart(2, '0'))
-    .join('');
+  const randHex = await generateRandomHex(8);
   const nonce = `nonce-${Date.now()}-${randHex}`;
   const timestamp = new Date().toISOString();
   const idempotencyKey = `idem-${params.deviceId}-${nonce}`;
@@ -361,9 +425,9 @@ export async function signedMobilePunch(params: {
       ...(params.selfieBase64 ? { selfieBase64: params.selfieBase64 } : {}),
     }),
   });
-  const punchJson = await punchRes.json();
+  const punchJson = await safeParseJson<any>(punchRes);
   if (!punchRes.ok) {
-    throw new Error(punchJson.error || 'Attendance punch rejected by server');
+    throw new Error(punchJson.error || `Attendance punch rejected by server (${punchRes.status})`);
   }
   return punchJson;
 }

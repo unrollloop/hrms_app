@@ -22,6 +22,7 @@ import {
   MobileDeviceKeyMaterial,
   MobilePlatform,
   readNativeSimSignals,
+  safeParseJson,
   setNativeSecurityBridge,
   signedMobilePunch,
 } from './deviceSecurityClient';
@@ -74,6 +75,7 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
   const [loginPassword, setLoginPassword] = useState('');
   const [channelPolicy, setChannelPolicy] = useState<any>(null);
   const [boundDevice, setBoundDevice] = useState<any>(null);
+  const [otherActiveDevices, setOtherActiveDevices] = useState<any[]>([]);
   const [keyMaterial, setKeyMaterial] = useState<MobileDeviceKeyMaterial | null>(null);
   const [ownerMismatchError, setOwnerMismatchError] = useState<string | null>(null);
 
@@ -149,10 +151,10 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
         fetcher('/api/v1/device-security/devices?mineOnly=true'),
       ]);
 
-      if (polRes.ok) setChannelPolicy(await polRes.json());
+      if (polRes.ok) setChannelPolicy(await safeParseJson(polRes));
 
       if (ownershipRes.ok) {
-        const ownJson = await ownershipRes.json();
+        const ownJson = await safeParseJson<any>(ownershipRes);
         if (ownJson?.ownedByOtherAccount) {
           const msg =
             ownJson.error ||
@@ -161,6 +163,15 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
           setBoundDevice(null);
           setKeyMaterial(null);
           onOwnershipMismatch?.(msg);
+          // Still populate employee's other active handsets so they can report an older lost phone if needed
+          if (devsRes.ok) {
+            const list = await safeParseJson<any[]>(devsRes);
+            setOtherActiveDevices(
+              (Array.isArray(list) ? list : []).filter(
+                (d: any) => d.installationId !== details.installationId && d.registrationStatus !== 'revoked'
+              )
+            );
+          }
           return;
         }
       }
@@ -169,9 +180,15 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
       onOwnershipMismatch?.(null);
 
       if (devsRes.ok) {
-        const list = await devsRes.json();
-        const forThisHandset = (Array.isArray(list) ? list : []).filter(
+        const list = await safeParseJson<any[]>(devsRes);
+        const safeList = Array.isArray(list) ? list : [];
+        const forThisHandset = safeList.filter(
           (d: any) => d.installationId === details.installationId
+        );
+        setOtherActiveDevices(
+          safeList.filter(
+            (d: any) => d.installationId !== details.installationId && d.registrationStatus !== 'revoked'
+          )
         );
         const activeOrPending =
           forThisHandset.find((d: any) => d.registrationStatus !== 'revoked') ||
@@ -261,8 +278,8 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: loginEmail.trim(), password: loginPassword }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Authentication failed');
+      const data = await safeParseJson<any>(res);
+      if (!res.ok) throw new Error(data.error || `Authentication failed (${res.status})`);
       setInternalToken(data.token);
       onAuthenticated?.(data);
     } catch (err: any) {
@@ -331,8 +348,8 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
           reason: isReregisterMode ? 'Employee re-registered after SIM/device alert' : undefined,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Device registration failed');
+      const data = await safeParseJson<any>(res);
+      if (!res.ok) throw new Error(data.error || `Device registration failed (${res.status})`);
       setKeyMaterial(keys);
       setBoundDevice(data.device || data);
       setShowRegisterModal(false);
@@ -367,24 +384,44 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
     }
   };
 
-  const handleReportLost = async () => {
-    if (!boundDevice) return;
-    setBusy(true);
-    try {
-      const res = await fetcher(`/api/v1/device-security/devices/${boundDevice.id}/report-lost`, {
-        method: 'POST',
-        body: JSON.stringify({ reason: 'Employee reported lost phone/SIM from mobile app' }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to report lost');
-      setBoundDevice(data.device);
-      Alert.alert('Lost Device Revoked', 'Attendance credentials invalidated immediately.');
-    } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Failed to report lost device');
-    } finally {
-      setBusy(false);
-    }
+  const handleReportOtherLost = (targetDev: any) => {
+    if (!targetDev?.id) return;
+    Alert.alert(
+      'Report Lost Device & Revoke',
+      `Permanently revoke ${targetDev.deviceModel || 'this handset'} (${targetDev.platform?.toUpperCase() || 'MOBILE'})? Attendance credentials on that lost device will stop working immediately.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Report Lost & Revoke',
+          style: 'destructive',
+          onPress: async () => {
+            setBusy(true);
+            try {
+              const res = await fetcher(`/api/v1/device-security/devices/${targetDev.id}/report-lost`, {
+                method: 'POST',
+                body: JSON.stringify({
+                  reason: `Employee reported lost ${targetDev.deviceModel || 'phone'}/SIM from another handset`,
+                }),
+              });
+              const data = await safeParseJson<any>(res);
+              if (!res.ok) throw new Error(data.error || `Failed to report lost (${res.status})`);
+              setOtherActiveDevices(prev => prev.filter(d => d.id !== targetDev.id));
+              Alert.alert('Lost Device Revoked', `${targetDev.deviceModel || 'Handset'} has been revoked.`);
+            } catch (err: any) {
+              Alert.alert('Error', err?.message || 'Failed to report lost device');
+            } finally {
+              setBusy(false);
+            }
+          },
+        },
+      ]
+    );
   };
+
+  // Once the current handset is registered and verified, hide the entire Device & SIM Security card
+  if (authToken && isDeviceVerified && !ownerMismatchError) {
+    return null;
+  }
 
   return (
     <View style={styles.container}>
@@ -504,25 +541,6 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
                     loading={busy}
                     onPress={() => void handleRequestOtp(false)}
                   />
-                ) : isDeviceVerified ? (
-                  <>
-                    <NativeButton
-                      label="Verify SIM Now"
-                      icon="sim"
-                      variant="secondary"
-                      compact
-                      disabled={busy}
-                      onPress={() => void handleManualSimCheck()}
-                    />
-                    <NativeButton
-                      label="Report Lost"
-                      icon="cellphone-off"
-                      variant="danger"
-                      compact
-                      disabled={busy}
-                      onPress={() => void handleReportLost()}
-                    />
-                  </>
                 ) : (
                   <>
                     {boundDevice.simStatus !== 'Re-registration Pending' && boundDevice.registrationStatus !== 'suspended' && (
@@ -543,18 +561,59 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
                       disabled={busy}
                       onPress={() => void handleManualSimCheck()}
                     />
-                    <NativeButton
-                      label="Report Lost"
-                      icon="cellphone-off"
-                      variant="danger"
-                      compact
-                      disabled={busy}
-                      onPress={() => void handleReportLost()}
-                    />
                   </>
                 )}
               </View>
             </>
+          )}
+
+          {otherActiveDevices.length > 0 && (
+            <View
+              style={{
+                marginTop: 10,
+                paddingTop: 10,
+                borderTopWidth: 1,
+                borderTopColor: '#E2E8F0',
+                gap: 6,
+              }}
+            >
+              <Text style={[styles.metaText, { color: '#475569' }]}>
+                Other Registered Handsets on Your Account
+              </Text>
+              {otherActiveDevices.map(other => (
+                <View
+                  key={other.id}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    backgroundColor: '#F8FAFC',
+                    borderRadius: 12,
+                    padding: 10,
+                    borderWidth: 1,
+                    borderColor: '#E2E8F0',
+                  }}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: '#0F172A' }}>
+                      {other.deviceModel} ({String(other.platform || 'mobile').toUpperCase()})
+                    </Text>
+                    <Text style={{ fontSize: 11, color: '#64748B' }}>
+                      Status: {other.simStatus} • Key v{other.keyVersion || 1}
+                    </Text>
+                  </View>
+                  <NativeButton
+                    label="Report Lost"
+                    icon="cellphone-off"
+                    variant="danger"
+                    compact
+                    disabled={busy}
+                    onPress={() => handleReportOtherLost(other)}
+                  />
+                </View>
+              ))}
+            </View>
           )}
         </View>
       )}

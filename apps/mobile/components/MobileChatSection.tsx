@@ -12,6 +12,8 @@ import {
   ActivityIndicator,
 } from 'react-native';
 
+import { safeParseJson } from './deviceSecurityClient';
+
 interface MobileChatSectionProps {
   activeOrgId: string;
   isTabletOrDesktop: boolean;
@@ -111,8 +113,8 @@ export const MobileChatSection: React.FC<MobileChatSectionProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: loginEmail.trim(), password: loginPassword.trim() }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Authentication failed');
+      const json = await safeParseJson<any>(res);
+      if (!res.ok) throw new Error(json.error || `Authentication failed (${res.status})`);
 
       setAuthToken(json.token);
       setTenantHeader(json.activeOrganisationId || null);

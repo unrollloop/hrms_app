@@ -1,4 +1,4 @@
-﻿import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { modernAlert } from './ModernAlertModal';
 import {
   ActivityIndicator,
@@ -1052,29 +1052,31 @@ export const MobileRosterSection: React.FC<MobileRosterSectionProps> = ({
         </View>
       )}
 
-      <NativeCard>
-        <Text style={styles.cardHeading}>SHIFT TEMPLATES ({shifts.length})</Text>
-        {shifts.length === 0 ? (
-          <Text style={styles.muted}>No shift templates configured yet.</Text>
-        ) : (
-          shifts.map(sh => (
-            <View key={sh.id} style={styles.listRow}>
-              <View style={styles.codeBadge}>
-                <Text style={styles.codeBadgeText}>{sh.code}</Text>
+      {canManage && (
+        <NativeCard>
+          <Text style={styles.cardHeading}>SHIFT TEMPLATES ({shifts.length})</Text>
+          {shifts.length === 0 ? (
+            <Text style={styles.muted}>No shift templates configured yet.</Text>
+          ) : (
+            shifts.map(sh => (
+              <View key={sh.id} style={styles.listRow}>
+                <View style={styles.codeBadge}>
+                  <Text style={styles.codeBadgeText}>{sh.code}</Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.itemTitle}>{sh.name}</Text>
+                  <Text style={styles.muted}>
+                    {sh.startTime} – {sh.endTime}
+                    {Array.isArray(sh.appliesToCategories) && sh.appliesToCategories.length > 0
+                      ? ` • ${sh.appliesToCategories.join(', ')}`
+                      : ''}
+                  </Text>
+                </View>
               </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.itemTitle}>{sh.name}</Text>
-                <Text style={styles.muted}>
-                  {sh.startTime} – {sh.endTime}
-                  {Array.isArray(sh.appliesToCategories) && sh.appliesToCategories.length > 0
-                    ? ` • ${sh.appliesToCategories.join(', ')}`
-                    : ''}
-                </Text>
-              </View>
-            </View>
-          ))
-        )}
-      </NativeCard>
+            ))
+          )}
+        </NativeCard>
+      )}
 
       <NativeCard>
         <Text style={styles.cardHeading}>PUBLISHED DUTY ASSIGNMENTS ({assignments.length})</Text>

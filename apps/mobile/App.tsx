@@ -26,6 +26,7 @@ import {
 import Constants from 'expo-constants';
 import * as Location from 'expo-location';
 import * as SplashScreen from 'expo-splash-screen';
+import * as Updates from 'expo-updates';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { calculateHaversineDistance } from '@minihrms/geofencing';
@@ -628,6 +629,24 @@ export default function App() {
   const handleRefreshAll = useCallback(() => {
     setDeviceRefreshTick(t => t + 1);
     void syncLiveModules(true);
+    if (!__DEV__ && Updates.isEnabled) {
+      void Updates.checkForUpdateAsync()
+        .then(async res => {
+          if (res.isAvailable) {
+            await Updates.fetchUpdateAsync();
+            modernAlert(
+              'App Update Ready',
+              'A new signed update has been downloaded. Restart now to apply it?',
+              [
+                { text: 'Later', style: 'cancel' },
+                { text: 'Restart Now', onPress: () => void Updates.reloadAsync() },
+              ],
+              'success'
+            );
+          }
+        })
+        .catch(() => {});
+    }
   }, [syncLiveModules]);
 
   useEffect(() => {

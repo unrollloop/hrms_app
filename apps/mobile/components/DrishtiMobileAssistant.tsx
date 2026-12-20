@@ -49,12 +49,11 @@ const DrishtiAnimatedEyes: React.FC<{ size?: number }> = ({ size = 28 }) => {
     return () => loop.stop();
   }, [anim]);
 
-  const tx = anim.interpolate({ inputRange: [0, 1, 2, 3], outputRange: [0, 2.2, -2.2, 0] });
-  const ty = anim.interpolate({ inputRange: [0, 1, 2, 3], outputRange: [0, -1.5, -1.5, 1.5] });
+  const tx = anim.interpolate({ inputRange: [0, 1, 2, 3], outputRange: [0, 2.6, -2.6, 0] });
+  const ty = anim.interpolate({ inputRange: [0, 1, 2, 3], outputRange: [0, -1.6, -1.6, 1.8] });
 
-  const eyeW = Math.round(size * 0.3);
-  const eyeH = Math.round(size * 0.38);
-  const pupilS = Math.max(4, Math.round(size * 0.16));
+  const eyeSize = Math.round(size * 0.34);
+  const pupilS = Math.max(5, Math.round(size * 0.19));
 
   return (
     <View
@@ -63,21 +62,21 @@ const DrishtiAnimatedEyes: React.FC<{ size?: number }> = ({ size = 28 }) => {
         height: size,
         borderRadius: size / 2,
         backgroundColor: '#172554',
-        borderWidth: 1.5,
-        borderColor: '#6366F1',
+        borderWidth: 2,
+        borderColor: '#818CF8',
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: Math.max(2, Math.round(size * 0.08)),
+        gap: Math.max(2, Math.round(size * 0.07)),
       }}
     >
       {[0, 1].map(idx => (
         <View
           key={idx}
           style={{
-            width: eyeW,
-            height: eyeH,
-            borderRadius: eyeW / 2,
+            width: eyeSize,
+            height: eyeSize,
+            borderRadius: eyeSize / 2,
             backgroundColor: '#FFFFFF',
             alignItems: 'center',
             justifyContent: 'center',
@@ -89,10 +88,32 @@ const DrishtiAnimatedEyes: React.FC<{ size?: number }> = ({ size = 28 }) => {
               width: pupilS,
               height: pupilS,
               borderRadius: pupilS / 2,
-              backgroundColor: '#1E1B4B',
+              backgroundColor: '#4F46E5',
+              alignItems: 'center',
+              justifyContent: 'center',
               transform: [{ translateX: tx }, { translateY: ty }],
             }}
-          />
+          >
+            <View
+              style={{
+                width: Math.max(3, Math.round(pupilS * 0.55)),
+                height: Math.max(3, Math.round(pupilS * 0.55)),
+                borderRadius: 99,
+                backgroundColor: '#0F172A',
+              }}
+            />
+            <View
+              style={{
+                position: 'absolute',
+                top: 1,
+                right: 1,
+                width: Math.max(2, Math.round(pupilS * 0.32)),
+                height: Math.max(2, Math.round(pupilS * 0.32)),
+                borderRadius: 99,
+                backgroundColor: '#FFFFFF',
+              }}
+            />
+          </Animated.View>
         </View>
       ))}
     </View>
@@ -108,6 +129,22 @@ export const DrishtiMobileAssistant: React.FC<DrishtiMobileProps> = ({
   const [lang, setLang] = useState<'en' | 'kn'>('en');
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const popupOpacity = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (open) return;
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.delay(800),
+        Animated.timing(popupOpacity, { toValue: 1, duration: 450, useNativeDriver: true }),
+        Animated.delay(2600),
+        Animated.timing(popupOpacity, { toValue: 0, duration: 450, useNativeDriver: true }),
+        Animated.delay(1800),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [open, popupOpacity]);
   const [messages, setMessages] = useState<Msg[]>([
     {
       id: 'welcome',
@@ -197,14 +234,20 @@ export const DrishtiMobileAssistant: React.FC<DrishtiMobileProps> = ({
 
   return (
     <>
-      <TouchableOpacity
-        onPress={() => setOpen(true)}
-        activeOpacity={0.85}
-        style={s.fab}
-      >
-        <DrishtiAnimatedEyes size={26} />
-        <Text style={s.fabText}>Ask Drishti</Text>
-      </TouchableOpacity>
+      <View style={s.fabWrap}>
+        <Animated.View style={[s.sidePopup, { opacity: popupOpacity }]}>
+          <TouchableOpacity onPress={() => setOpen(true)} activeOpacity={0.85}>
+            <Text style={s.fabText}>{lang === 'kn' ? 'ದೃಷ್ಟಿಯನ್ನು ಕೇಳಿ ✨' : 'Ask Drishti ✨'}</Text>
+          </TouchableOpacity>
+        </Animated.View>
+        <TouchableOpacity
+          onPress={() => setOpen(true)}
+          activeOpacity={0.85}
+          style={s.fabRound}
+        >
+          <DrishtiAnimatedEyes size={52} />
+        </TouchableOpacity>
+      </View>
 
       <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
         <Pressable style={s.modalBg} onPress={() => setOpen(false)}>
@@ -312,21 +355,30 @@ export const DrishtiMobileAssistant: React.FC<DrishtiMobileProps> = ({
 };
 
 const s = StyleSheet.create({
-  fab: {
+  fabWrap: {
     position: 'absolute',
     bottom: 22,
     right: 18,
-    backgroundColor: '#172554',
-    borderRadius: 999,
-    paddingLeft: 8,
-    paddingRight: 14,
-    paddingVertical: 8,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    elevation: 6,
+  },
+  sidePopup: {
+    backgroundColor: '#172554',
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    elevation: 5,
     borderWidth: 1,
-    borderColor: '#6366F1',
+    borderColor: '#818CF8',
+  },
+  fabRound: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    alignItems: 'center',
+    justifyContent: 'center',
+    elevation: 7,
   },
   fabText: { color: '#FFFFFF', fontWeight: '800', fontSize: 12 },
   modalBg: { flex: 1, backgroundColor: 'rgba(15,23,42,0.5)', justifyContent: 'flex-end' },

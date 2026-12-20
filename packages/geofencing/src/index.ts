@@ -81,12 +81,15 @@ export function verifyGeofenceLocation(
 
   const riskFlags: string[] = [];
 
+  const toleranceMeters = Number.isFinite(Number(geofence.toleranceMeters)) ? Number(geofence.toleranceMeters) : 25;
+  const maxAccuracyThreshold = Number.isFinite(Number(geofence.maxAccuracyThreshold)) ? Number(geofence.maxAccuracyThreshold) : 100;
+
   if (!isFresh) {
     riskFlags.push('STALE_TIMESTAMP');
     return {
       isVerified: false,
       calculatedDistanceMeters: -1,
-      allowedDistanceMeters: geofence.radiusMeters + geofence.toleranceMeters,
+      allowedDistanceMeters: geofence.radiusMeters + toleranceMeters,
       isWithinRadius: false,
       isWithinTolerance: false,
       isAccuracyAcceptable: false,
@@ -98,19 +101,19 @@ export function verifyGeofenceLocation(
   }
 
   // Check GPS accuracy
-  const isAccuracyAcceptable = userLocation.accuracy <= geofence.maxAccuracyThreshold;
+  const isAccuracyAcceptable = userLocation.accuracy <= maxAccuracyThreshold;
   if (!isAccuracyAcceptable) {
     riskFlags.push('POOR_GPS_ACCURACY');
     return {
       isVerified: false,
       calculatedDistanceMeters: -1,
-      allowedDistanceMeters: geofence.radiusMeters + geofence.toleranceMeters,
+      allowedDistanceMeters: geofence.radiusMeters + toleranceMeters,
       isWithinRadius: false,
       isWithinTolerance: false,
       isAccuracyAcceptable: false,
       isFresh: true,
       status: 'rejected_accuracy',
-      message: `GPS accuracy too poor (${Math.round(userLocation.accuracy)}m). Hospital policy requires accuracy <= ${geofence.maxAccuracyThreshold}m. Please step near a window.`,
+      message: `GPS accuracy too poor (${Math.round(userLocation.accuracy)}m). Hospital policy requires accuracy <= ${maxAccuracyThreshold}m. Please step near a window.`,
       riskFlags,
     };
   }
@@ -124,8 +127,8 @@ export function verifyGeofenceLocation(
   );
 
   const isWithinRadius = distance <= geofence.radiusMeters;
-  const isWithinTolerance = distance <= geofence.radiusMeters + geofence.toleranceMeters;
-  const allowedTotal = geofence.radiusMeters + geofence.toleranceMeters;
+  const isWithinTolerance = distance <= geofence.radiusMeters + toleranceMeters;
+  const allowedTotal = geofence.radiusMeters + toleranceMeters;
 
   if (distance > geofence.radiusMeters && isWithinTolerance) {
     riskFlags.push('BOUNDARY_TOLERANCE_ACCEPTED');

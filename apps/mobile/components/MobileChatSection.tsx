@@ -442,23 +442,7 @@ export const MobileChatSection: React.FC<MobileChatSectionProps> = ({
           <Text style={styles.smallBtnText}>Privacy</Text>
         </TouchableOpacity>
         <TouchableOpacity style={styles.smallBtn} onPress={handleOpenNewModal}>
-          <Text style={styles.smallBtnText}>+ Chat</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.smallBtn, { backgroundColor: '#FEE2E2' }]}
-          onPress={async () => {
-            if (authToken) {
-              await fetch(`${apiBaseUrl}/api/v1/auth/logout`, {
-                method: 'POST',
-                headers: { Authorization: `Bearer ${authToken}` },
-              }).catch(() => {});
-            }
-            setAuthToken(null);
-            setSessionUser(null);
-            setActiveConvId(null);
-          }}
-        >
-          <Text style={[styles.smallBtnText, { color: '#DC2626' }]}>Exit</Text>
+          <Text style={styles.smallBtnText}>+ New Chat</Text>
         </TouchableOpacity>
       </View>
 
@@ -469,7 +453,7 @@ export const MobileChatSection: React.FC<MobileChatSectionProps> = ({
           <View style={[styles.listPane, isTabletOrDesktop && { width: 300 }]}>
             <TextInput
               style={styles.searchBox}
-              placeholder="Search conversations..."
+              placeholder="Search staff or conversations..."
               value={searchQuery}
               onChangeText={setSearchQuery}
             />
@@ -495,6 +479,41 @@ export const MobileChatSection: React.FC<MobileChatSectionProps> = ({
                 </Text>
               </TouchableOpacity>
             ))}
+            {searchQuery.trim().length > 0 && (
+              <View style={{ marginTop: 10 }}>
+                <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#64748B', marginBottom: 6 }}>
+                  START NEW CHAT WITH STAFF
+                </Text>
+                {contacts
+                  .filter(ct => {
+                    const q = searchQuery.trim().toLowerCase();
+                    return (
+                      String(ct.fullName || '').toLowerCase().includes(q) ||
+                      String(ct.designation || '').toLowerCase().includes(q) ||
+                      String(ct.departmentName || '').toLowerCase().includes(q)
+                    );
+                  })
+                  .slice(0, 12)
+                  .map(ct => (
+                    <TouchableOpacity
+                      key={ct.membershipId}
+                      style={[styles.convItem, { borderColor: '#C7D2FE', backgroundColor: '#EEF2FF' }]}
+                      onPress={() => void handleStartDirect(ct)}
+                    >
+                      <View style={styles.convTop}>
+                        <Text style={styles.convTitle} numberOfLines={1}>
+                          {ct.fullName}
+                        </Text>
+                        <Text style={{ fontSize: 11, fontWeight: '800', color: '#4F46E5' }}>Message →</Text>
+                      </View>
+                      <Text style={styles.convPreview} numberOfLines={1}>
+                        {ct.designation || 'Staff'}
+                        {ct.departmentName ? ` • ${ct.departmentName}` : ''}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+              </View>
+            )}
           </View>
         )}
 

@@ -827,12 +827,18 @@ export default function App() {
       } else if (type === 'check_out') {
         setAttendanceStatus('Checked Out');
       }
-      const isRejectedOutside = punchRes.status === 'rejected_outside';
+      const isRejected = punchRes.status !== 'verified' && punchRes.status !== 'exception_approved';
       const distMeters = Math.round(Number(punchRes.calculatedDistance ?? calculatedDistance ?? 0));
       modernAlert(
-        isRejectedOutside ? 'Outside Geofence — Punch Rejected' : 'Signed Attendance Verified',
+        isRejected
+          ? punchRes.status === 'rejected_accuracy'
+            ? 'Poor GPS Accuracy — Punch Rejected'
+            : punchRes.status === 'rejected_stale'
+            ? 'Stale GPS — Punch Rejected'
+            : 'Outside Geofence — Punch Rejected'
+          : 'Signed Attendance Verified',
         `Android Keystore & GPS verified at ${activeCentre.name}.\nDistance: ${distMeters}m • Status: ${punchRes.status}\nTime: ${timeStr} IST`,
-        isRejectedOutside
+        isRejected
           ? [
               { text: 'Dismiss', style: 'cancel' },
               {
@@ -853,7 +859,7 @@ export default function App() {
               },
             ]
           : undefined,
-        isRejectedOutside ? 'error' : 'success'
+        isRejected ? 'error' : 'success'
       );
       await syncLiveModules(false);
     } catch (err: any) {
@@ -2530,7 +2536,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 10,
-    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 6) : 6,
+    paddingTop: 8,
     paddingBottom: 10,
     backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,

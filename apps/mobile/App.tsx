@@ -36,6 +36,7 @@ import {
   MobileAttendancePoliciesSection,
   MobileDailyRegisterSection,
   MobileLiveStreamSection,
+  MobileMyAttendanceSection,
   MobileOvertimeSection,
 } from './components/MobileAttendanceSubTabs';
 import {
@@ -170,7 +171,7 @@ export default function App() {
   // Side Drawer Navigation
   const [currentTab, setCurrentTab] = useState<MobileNavKey>('dashboard');
   const [attendanceSubTab, setAttendanceSubTab] = useState<
-    'checkin' | 'stream' | 'register' | 'overview' | 'regularisation' | 'overtime' | 'policies' | 'devices'
+    'checkin' | 'my_attendance' | 'stream' | 'register' | 'overview' | 'regularisation' | 'overtime' | 'policies' | 'devices'
   >('checkin');
   const [mobileChatUnread, setMobileChatUnread] = useState(0);
   const [drawerOpenState, setDrawerOpenState] = useState(false);
@@ -1424,14 +1425,15 @@ export default function App() {
             >
               {[
                 { key: 'checkin' as const, label: 'Check-In & GPS' },
-                { key: 'stream' as const, label: 'Live Stream' },
-                { key: 'register' as const, label: 'Daily Register' },
+                { key: 'my_attendance' as const, label: 'My Attendance' },
+                ...((isAdmin || isHr) ? [{ key: 'stream' as const, label: 'Live Stream' }] : []),
+                ...((isAdmin || isHr) ? [{ key: 'register' as const, label: 'Daily Register' }] : []),
                 ...((isAdmin || isHr) ? [{ key: 'overview' as const, label: 'Overview & Manage' }] : []),
                 { key: 'regularisation' as const, label: 'Missed Attendance' },
                 { key: 'overtime' as const, label: 'Overtime' },
                 ...((isAdmin || isHr) ? [{ key: 'policies' as const, label: 'Policies' }] : []),
                 { key: 'devices' as const, label: 'Device & Security' },
-                ...(!Array.isArray(session.enabledModules) || session.enabledModules.includes('biometrics')
+                ...((isAdmin || isHr) && (!Array.isArray(session.enabledModules) || session.enabledModules.includes('biometrics'))
                   ? [{ key: 'biometrics' as const, label: 'Biometrics' }]
                   : []),
               ].map(tab => (
@@ -1627,7 +1629,14 @@ export default function App() {
               </>
             )}
 
-            {attendanceSubTab === 'stream' && (
+            {attendanceSubTab === 'my_attendance' && (
+              <MobileMyAttendanceSection
+                apiFetch={apiFetch}
+                myMembershipId={activeMembership?.id || session.activeMembershipId}
+              />
+            )}
+
+            {attendanceSubTab === 'stream' && (isAdmin || isHr) && (
               <MobileLiveStreamSection
                 apiFetch={apiFetch}
                 isSuperAdmin={Boolean(

@@ -15,6 +15,216 @@ import { modernAlert } from './ModernAlertModal';
 
 type ApiFetchFn = <T = any>(path: string, init?: RequestInit) => Promise<T>;
 
+export const MobileMyAttendanceSection: React.FC<{
+  apiFetch: ApiFetchFn;
+  myMembershipId?: string;
+}> = ({ apiFetch, myMembershipId }) => {
+  const [monthOffset, setMonthOffset] = useState(0);
+  const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [summaries, setSummaries] = useState<any[]>([]);
+  const [events, setEvents] = useState<any[]>([]);
+  const [leaves, setLeaves] = useState<any[]>([]);
+  const [holidays, setHolidays] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [sums, evts, lvs, hols] = await Promise.all([
+        apiFetch<any[]>('/api/v1/attendance/summaries').catch(() => []),
+        apiFetch<any[]>('/api/v1/attendance/events').catch(() => []),
+        apiFetch<any[]>('/api/v1/leave/requests').catch(() => []),
+        apiFetch<any[]>('/api/v1/holidays').catch(() => []),
+      ]);
+      const filterMine = (arr: any[]) =>
+        !myMembershipId ? arr : arr.filter(r => !r.membershipId || r.membershipId === myMembershipId);
+      setSummaries(filterMine(Array.isArray(sums) ? sums : []));
+      setEvents(Array.isArray(evts) ? evts : []);
+      setLeaves(filterMine(Array.isArray(lvs) ? lvs : []));
+      setHolidays(Array.isArray(hols) ? hols : []);
+    } finally {
+      setLoading(false);
+    }
+  }, [apiFetch, myMembershipId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const base = new Date();
+  const viewDate = new Date(base.getFullYear(), base.getMonth() + monthOffset, 1);
+  const year = viewDate.getFullYear();
+  const month = viewDate.getMonth();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const firstDow = viewDate.getDay();
+  const monthLabel = viewDate.toLocaleString('en-US', { month: 'long', year: 'numeric' });
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+
+  const summaryByDate = new Map<string, any>();
+  for (const s of summaries) {
+    const d = s.workDate || s.date;
+    if (d) summaryByDate.set(d, s);
+  }
+  const holidayByDate = new Map<string, any>();
+  for (const h of holidays) {
+    const d = h.date || h.holidayDate;
+    if (d) holidayByDate.set(d, h);
+  }
+  const isLeaveDay = (iso: string) =>
+    leaves.find(
+      l =>
+        l.status === 'approved' &&
+        l.startDate &&
+        l.endDate &&
+        iso >= String(l.startDate).slice(0, 10) &&
+        iso <= String(l.endDate).slice(0, 10)
+    );
+
+  const cells: (number | null)[] = [];
+  for (let i = 0; i < firstDow; i++) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) cells.push(d);
+
+  const selectedSummary = summaryByDate.get(selectedDate);
+  const selectedHoliday = holidayByDate.get(selectedDate);
+  const selectedLeave = isLeaveDay(selectedDate);
+  const selectedEvents = events.filter(e =>
+    String(e.eventTimestamp || e.serverTimestamp || e.createdAt || '').startsWith(selectedDate)
+  );
+
+  return (
+    <View style={{ gap: 12 }}>
+      <View style={styles.card}>
+        <View style={styles.rowBetween}>
+          <TouchableOpacity style={styles.refreshBtn} onPress={() => setMonthOffset(m => m - 1)}>
+            <Text style={styles.refreshText}>◀ Prev</Text>
+          </TouchableOpacity>
+          <Text style={styles.heading}>{monthLabel}</Text>
+          <TouchableOpacity style={styles.refreshBtn} onPress={() => setMonthOffset(m => m + 1)}>
+            <Text style={styles.refreshText}>Next ▶</Text>
+          </TouchableOpacity>
+        </View>
+
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
+          {[
+            { label: 'Present', color: '#059669' },
+            { label: 'Half/Late', color: '#D97706' },
+            { label: 'Leave', color: '#2563EB' },
+            { label: 'Holiday', color: '#7C3AED' },
+            { label: 'Absent', color: '#DC2626' },
+          ].map(lg => (
+            <View key={lg.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: lg.color }} />
+              <Text style={{ fontSize: 10.5, color: '#475569', fontWeight: '700' }}>{lg.label}</Text>
+            </View>
+          ))}
+        </View>
+
+        {loading ? (
+          <ActivityIndicator style={{ marginVertical: 20 }} color="#4F46E5" />
+        ) : (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 12 }}>
+            {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((wd, idx) => (
+              <View key={idx} style={{ width: '14.28%', alignItems: 'center', paddingBottom: 6 }}>
+                <Text style={{ fontSize: 11, fontWeight: '800', color: '#64748B' }}>{wd}</Text>
+              </View>
+            ))}
+            {cells.map((day, idx) => {
+              if (!day) return <View key={`empty-${idx}`} style={{ width: '14.28%', height: 42 }} />;
+              const iso = `${year}-${pad2(month + 1)}-${pad2(day)}`;
+              const sum = summaryByDate.get(iso);
+              const hol = holidayByDate.get(iso);
+              const lv = isLeaveDay(iso);
+              const st = String(sum?.status || '').toLowerCase();
+              let dotColor: string | null = null;
+              if (st === 'present' || st === 'verified') dotColor = '#059669';
+              else if (st === 'half_day' || st === 'late') dotColor = '#D97706';
+              else if (st === 'absent') dotColor = '#DC2626';
+              else if (lv) dotColor = '#2563EB';
+              else if (hol) dotColor = '#7C3AED';
+              const isSelected = iso === selectedDate;
+              return (
+                <TouchableOpacity
+                  key={iso}
+                  onPress={() => setSelectedDate(iso)}
+                  style={{
+                    width: '14.28%',
+                    height: 42,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    borderRadius: 10,
+                    backgroundColor: isSelected ? '#4F46E5' : 'transparent',
+                  }}
+                >
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: isSelected ? '#FFFFFF' : '#0F172A' }}>
+                    {day}
+                  </Text>
+                  {dotColor ? (
+                    <View
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: 3,
+                        backgroundColor: isSelected ? '#FFFFFF' : dotColor,
+                        marginTop: 2,
+                      }}
+                    />
+                  ) : null}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        )}
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.heading}>Details for {selectedDate}</Text>
+        {selectedHoliday ? (
+          <Text style={[styles.itemSub, { color: '#6D28D9', fontWeight: '700' }]}>
+            Holiday: {selectedHoliday.name || selectedHoliday.title}
+          </Text>
+        ) : null}
+        {selectedLeave ? (
+          <Text style={[styles.itemSub, { color: '#1D4ED8', fontWeight: '700' }]}>
+            Approved Leave: {selectedLeave.leaveTypeCode || selectedLeave.leaveType} ({selectedLeave.reason})
+          </Text>
+        ) : null}
+        {selectedSummary ? (
+          <View style={[styles.itemCard, { marginTop: 8 }]}>
+            <Text style={styles.itemTitle}>
+              Status: {String(selectedSummary.status || 'present').toUpperCase()}
+            </Text>
+            <Text style={styles.itemSub}>
+              Worked: {selectedSummary.workedMinutes ?? 0} mins • OT: {selectedSummary.overtimeMinutes ?? 0} mins
+            </Text>
+            <Text style={styles.itemMeta}>
+              In: {selectedSummary.firstInAt ? new Date(selectedSummary.firstInAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'} • Out:{' '}
+              {selectedSummary.lastOutAt ? new Date(selectedSummary.lastOutAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}
+            </Text>
+          </View>
+        ) : !selectedHoliday && !selectedLeave ? (
+          <Text style={styles.muted}>No attendance summary recorded for this date.</Text>
+        ) : null}
+
+        {selectedEvents.length > 0 ? (
+          <View style={{ gap: 6, marginTop: 10 }}>
+            <Text style={styles.label}>Punches on {selectedDate}</Text>
+            {selectedEvents.map(ev => (
+              <View key={ev.id} style={styles.itemCard}>
+                <Text style={styles.itemTitle}>
+                  {String(ev.eventType || '').replace(/_/g, ' ').toUpperCase()} ({ev.status})
+                </Text>
+                <Text style={styles.itemMeta}>
+                  {new Date(ev.eventTimestamp || ev.serverTimestamp || ev.createdAt).toLocaleTimeString()} • {ev.centreName || 'Campus'}
+                </Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
+      </View>
+    </View>
+  );
+};
+
 export const MobileLiveStreamSection: React.FC<{
   apiFetch: ApiFetchFn;
   isSuperAdmin?: boolean;

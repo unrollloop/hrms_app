@@ -77,6 +77,8 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
   const [boundDevice, setBoundDevice] = useState<any>(null);
   const [otherActiveDevices, setOtherActiveDevices] = useState<any[]>([]);
   const [keyMaterial, setKeyMaterial] = useState<MobileDeviceKeyMaterial | null>(null);
+  const [localKeyMismatch, setLocalKeyMismatch] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [ownerMismatchError, setOwnerMismatchError] = useState<string | null>(null);
 
   const [showRegisterModal, setShowRegisterModal] = useState(false);
@@ -141,6 +143,7 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
 
   const syncDeviceState = useCallback(async () => {
     if (!authToken || !activeOrgId) return;
+    setSyncing(true);
     try {
       const details = await getNativeDeviceDetails(detectedPlatform);
       const [ownershipRes, polRes, devsRes] = await Promise.all([
@@ -198,7 +201,8 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
 
         if (!activeOrPending || activeOrPending.registrationStatus === 'revoked') {
           setKeyMaterial(null);
-        } else if (NativeModules?.MiniHrmsDeviceSecurity && !keyMaterial) {
+          setLocalKeyMismatch(false);
+        } else if (NativeModules?.MiniHrmsDeviceSecurity) {
           try {
             const alias = getKeyAliasForOrg(activeOrgId);
             const existingKey = await generateDeviceBoundKeyPair(
@@ -206,7 +210,14 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
               details.installationId,
               { keyAlias: alias, forceRotate: false }
             );
-            setKeyMaterial(existingKey);
+            const serverKey = activeOrPending.publicKeyPemOrJwk;
+            if (serverKey && existingKey?.publicKeyJwk && serverKey !== existingKey.publicKeyJwk) {
+              setLocalKeyMismatch(true);
+              setKeyMaterial(null);
+            } else {
+              setLocalKeyMismatch(false);
+              setKeyMaterial(existingKey);
+            }
           } catch {
             // Key not yet generated locally; employee can register/re-register
           }
@@ -225,8 +236,10 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
       }
     } catch {
       // ignore transient network error
+    } finally {
+      setSyncing(false);
     }
-  }, [authToken, activeOrgId, fetcher, detectedPlatform, keyMaterial, onOwnershipMismatch]);
+  }, [authToken, activeOrgId, fetcher, detectedPlatform, onOwnershipMismatch]);
 
   useEffect(() => {
     void syncDeviceState();
@@ -235,7 +248,8 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
   const isDeviceVerified = Boolean(
     boundDevice &&
       boundDevice.registrationStatus === 'active' &&
-      boundDevice.simStatus === 'Verified'
+      boundDevice.simStatus === 'Verified' &&
+      !localKeyMismatch
   );
 
   useEffect(() => {
@@ -351,6 +365,7 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
       const data = await safeParseJson<any>(res);
       if (!res.ok) throw new Error(data.error || `Device registration failed (${res.status})`);
       setKeyMaterial(keys);
+      setLocalKeyMismatch(false);
       setBoundDevice(data.device || data);
       setShowRegisterModal(false);
       modernAlert(
@@ -487,6 +502,12 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
         </View>
       ) : (
         <View style={styles.statusBox}>
+          {syncing && !boundDevice && !ownerMismatchError ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }}>
+              <ActivityIndicator size="small" color="#4F46E5" />
+              <Text style={styles.helperText}>Checking device &amp; SIM security status...</Text>
+            </View>
+          ) : null}
           {ownerMismatchError ? (
             <View
               style={{
@@ -520,6 +541,10 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
               {boundDevice?.registrationStatus === 'revoked' ? (
                 <Text style={[styles.metaText, { color: '#B45309' }]}>
                   Registration {boundDevice.simStatus}: {boundDevice.revocationReason || 'Revoked or reset by administrator. Tap Register & Verify Device to bind this handset again.'}
+                </Text>
+              ) : localKeyMismatch && boundDevice ? (
+                <Text style={[styles.metaText, { color: '#B45309' }]}>
+                  Device Key Mismatch: Local Android Keystore key does not match server registration (e.g. app reinstalled). Tap Re-register &amp; Verify Device to sync this handset.
                 </Text>
               ) : boundDevice && !isDeviceVerified ? (
                 <Text style={[styles.metaText, { color: '#B45309' }]}>

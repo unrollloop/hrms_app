@@ -35,6 +35,7 @@ interface DeviceSecurityPanelProps {
   apiBaseUrl: string;
   externalAuthToken?: string | null;
   refreshTrigger?: number;
+  alwaysShow?: boolean;
   onAuthenticated?: (loginData: any) => void;
   onOwnershipMismatch?: (reason: string | null) => void;
   onSecurityStatusChange?: (info: {
@@ -61,6 +62,7 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
   apiBaseUrl,
   externalAuthToken,
   refreshTrigger = 0,
+  alwaysShow = false,
   onAuthenticated,
   onOwnershipMismatch,
   onSecurityStatusChange,
@@ -433,8 +435,8 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
     );
   };
 
-  // Once the current handset is registered and verified, hide the entire Device & SIM Security card
-  if (authToken && isDeviceVerified && !ownerMismatchError) {
+  // Once the current handset is registered and verified, hide on Check-In & GPS (but always show on Device & Security tab)
+  if (!alwaysShow && authToken && isDeviceVerified && !ownerMismatchError) {
     return null;
   }
 

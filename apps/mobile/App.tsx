@@ -1457,6 +1457,7 @@ export default function App() {
                 apiBaseUrl={MOBILE_API_BASE}
                 externalAuthToken={session.token}
                 refreshTrigger={deviceRefreshTick}
+                alwaysShow
                 onOwnershipMismatch={setDeviceOwnerMismatch}
                 onSecurityStatusChange={setDeviceSecurityStatus}
                 onBoundReady={setBoundDeviceCtx}

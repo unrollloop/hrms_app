@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Modal,
   StyleSheet,
   Switch,
   Text,
@@ -153,10 +154,17 @@ export const MobileOvertimeSection: React.FC<{
 }> = ({ apiFetch, canApprove }) => {
   const [requests, setRequests] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [workDate, setWorkDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [otDate, setOtDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [startTime, setStartTime] = useState('18:00');
+  const [endTime, setEndTime] = useState('20:00');
   const [hours, setHours] = useState('2');
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  // Reject reason modal
+  const [rejectTarget, setRejectTarget] = useState<any | null>(null);
+  const [rejectNote, setRejectNote] = useState('');
+  const [acting, setActing] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -175,9 +183,9 @@ export const MobileOvertimeSection: React.FC<{
   }, [load]);
 
   const handleSubmit = async () => {
-    const mins = Math.round(Number(hours) * 60);
-    if (!workDate.trim() || !Number.isFinite(mins) || mins <= 0 || !reason.trim()) {
-      modernAlert('Required Fields', 'Enter work date (YYYY-MM-DD), valid overtime hours, and reason.');
+    const reqHours = Number(hours);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(otDate.trim()) || !Number.isFinite(reqHours) || reqHours <= 0 || !reason.trim()) {
+      modernAlert('Required Fields', 'Enter date (YYYY-MM-DD), valid overtime hours, and reason.');
       return;
     }
     setSubmitting(true);
@@ -185,9 +193,14 @@ export const MobileOvertimeSection: React.FC<{
       await apiFetch('/api/v1/overtime/requests', {
         method: 'POST',
         body: JSON.stringify({
-          workDate: workDate.trim(),
-          requestedMinutes: mins,
+          date: otDate.trim(),
+          dayType: 'weekday',
+          actualStartAt: `${otDate.trim()}T${startTime.trim() || '18:00'}:00Z`,
+          actualEndAt: `${otDate.trim()}T${endTime.trim() || '20:00'}:00Z`,
+          approvedBreakMinutes: 0,
+          requestedHours: reqHours,
           reason: reason.trim(),
+          saveAsDraft: false,
         }),
       });
       setReason('');
@@ -200,12 +213,15 @@ export const MobileOvertimeSection: React.FC<{
     }
   };
 
-  const handleDecision = async (id: string, action: 'approve' | 'reject') => {
+  const handleDecision = async (id: string, action: 'approve' | 'reject', note?: string) => {
+    setActing(true);
     try {
       await apiFetch(`/api/v1/overtime/requests/${id}/action`, {
         method: 'POST',
-        body: JSON.stringify({ action }),
+        body: JSON.stringify({ action, ...(note ? { note } : {}) }),
       });
+      setRejectTarget(null);
+      setRejectNote('');
       modernAlert(
         action === 'approve' ? 'Overtime Approved' : 'Overtime Rejected',
         `Overtime claim has been ${action}d.`
@@ -213,6 +229,8 @@ export const MobileOvertimeSection: React.FC<{
       await load();
     } catch (err: any) {
       modernAlert('Action Failed', err?.message || 'Unable to process overtime request');
+    } finally {
+      setActing(false);
     }
   };
 
@@ -223,11 +241,27 @@ export const MobileOvertimeSection: React.FC<{
         <View style={{ gap: 8, marginTop: 10 }}>
           <TextInput
             style={styles.input}
-            value={workDate}
-            onChangeText={setWorkDate}
+            value={otDate}
+            onChangeText={setOtDate}
             placeholder="Work Date (YYYY-MM-DD)"
             placeholderTextColor="#94A3B8"
           />
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <TextInput
+              style={[styles.input, { flex: 1 }]}
+              value={startTime}
+              onChangeText={setStartTime}
+              placeholder="Start (HH:MM)"
+              placeholderTextColor="#94A3B8"
+            />
+            <TextInput
+              style={[styles.input, { flex: 1 }]}
+              value={endTime}
+              onChangeText={setEndTime}
+              placeholder="End (HH:MM)"
+              placeholderTextColor="#94A3B8"
+            />
+          </View>
           <TextInput
             style={styles.input}
             value={hours}
@@ -270,6 +304,9 @@ export const MobileOvertimeSection: React.FC<{
           <View style={{ gap: 10, marginTop: 10 }}>
             {requests.map(req => {
               const isPending = req.status === 'submitted' || req.status === 'pending' || req.status === 'under_review';
+              const displayDate = req.date || req.workDate || '—';
+              const displayHours =
+                req.approvedHours ?? req.requestedHours ?? req.autoCalculatedHours ?? (req.requestedMinutes ? Math.round((req.requestedMinutes / 60) * 10) / 10 : 0);
               return (
                 <View key={req.id} style={styles.itemCard}>
                   <View style={styles.rowBetween}>
@@ -288,20 +325,25 @@ export const MobileOvertimeSection: React.FC<{
                     </View>
                   </View>
                   <Text style={styles.itemSub}>
-                    Date: {req.workDate} • {Math.round((req.requestedMinutes || 0) / 60 * 10) / 10} hrs ({req.requestedMinutes || 0} mins)
+                    Date: {displayDate} • {displayHours} hrs ({Math.round(Number(displayHours) * 60)} mins)
                   </Text>
                   <Text style={styles.itemMeta}>{req.reason}</Text>
                   {canApprove && isPending ? (
                     <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
                       <TouchableOpacity
                         style={[styles.smallBtn, { backgroundColor: '#059669' }]}
+                        disabled={acting}
                         onPress={() => void handleDecision(req.id, 'approve')}
                       >
                         <Text style={styles.smallBtnText}>Approve</Text>
                       </TouchableOpacity>
                       <TouchableOpacity
                         style={[styles.smallBtn, { backgroundColor: '#DC2626' }]}
-                        onPress={() => void handleDecision(req.id, 'reject')}
+                        disabled={acting}
+                        onPress={() => {
+                          setRejectNote('');
+                          setRejectTarget(req);
+                        }}
                       >
                         <Text style={styles.smallBtnText}>Reject</Text>
                       </TouchableOpacity>
@@ -313,6 +355,55 @@ export const MobileOvertimeSection: React.FC<{
           </View>
         )}
       </View>
+
+      {/* Reject Reason Modal */}
+      <Modal
+        visible={Boolean(rejectTarget)}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => !acting && setRejectTarget(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.heading}>Reject Overtime Request</Text>
+            <Text style={[styles.muted, { marginTop: 4, marginBottom: 10 }]}>
+              {rejectTarget?.employeeName || 'Staff'} • {rejectTarget?.date || '—'} ({rejectTarget?.requestedHours ?? 0} hrs)
+            </Text>
+            <Text style={styles.label}>Rejection Reason (Mandatory)</Text>
+            <TextInput
+              style={[styles.input, { minHeight: 80, textAlignVertical: 'top' }]}
+              value={rejectNote}
+              onChangeText={setRejectNote}
+              multiline
+              placeholder="Enter reason for rejecting this overtime claim..."
+              placeholderTextColor="#94A3B8"
+            />
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
+              <TouchableOpacity
+                style={[styles.smallBtn, { flex: 1, backgroundColor: '#E2E8F0', alignItems: 'center', paddingVertical: 11 }]}
+                disabled={acting}
+                onPress={() => setRejectTarget(null)}
+              >
+                <Text style={[styles.smallBtnText, { color: '#334155' }]}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.smallBtn, { flex: 1, backgroundColor: '#DC2626', alignItems: 'center', paddingVertical: 11 }]}
+                disabled={acting}
+                onPress={() => {
+                  if (!rejectNote.trim()) {
+                    modernAlert('Reason Required', 'Please enter a rejection reason.');
+                    return;
+                  }
+                  void handleDecision(rejectTarget.id, 'reject', rejectNote.trim());
+                }}
+              >
+                <Text style={styles.smallBtnText}>{acting ? 'Rejecting...' : 'Confirm Reject'}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
@@ -324,14 +415,17 @@ export const MobileAttendancePoliciesSection: React.FC<{
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [regPolicy, setRegPolicy] = useState<any>({
-    allowSelfService: true,
-    monthlyLimit: 4,
-    windowDays: 7,
+    approvalMode: 'single',
+    approvalStages: ['hr'],
+    updatePayrollOnApproval: true,
   });
   const [otPolicy, setOtPolicy] = useState<any>({
-    dailyThresholdMinutes: 480,
-    multiplier: 1.5,
-    requirePreApproval: true,
+    id: '',
+    name: 'Standard Hospital OT Policy',
+    effectiveFrom: new Date().toISOString().slice(0, 10),
+    minDurationMinutes: 30,
+    roundingIntervalMinutes: 15,
+    roundingMode: 'nearest',
   });
 
   const load = useCallback(async () => {
@@ -360,16 +454,35 @@ export const MobileAttendancePoliciesSection: React.FC<{
   const handleSave = async () => {
     setSaving(true);
     try {
-      await Promise.all([
-        apiFetch('/api/v1/attendance/regularisation/policy', {
-          method: 'PUT',
-          body: JSON.stringify(regPolicy),
+      await apiFetch('/api/v1/attendance/regularisation/policy', {
+        method: 'PUT',
+        body: JSON.stringify({
+          approvalMode: regPolicy.approvalMode === 'multi' ? 'multi' : 'single',
+          approvalStages: Array.isArray(regPolicy.approvalStages) ? regPolicy.approvalStages : ['hr'],
+          updatePayrollOnApproval: Boolean(regPolicy.updatePayrollOnApproval),
         }),
-        apiFetch('/api/v1/overtime/policies', {
+      });
+      if (otPolicy.id) {
+        await apiFetch(`/api/v1/overtime/policies/${otPolicy.id}`, {
           method: 'PUT',
-          body: JSON.stringify(otPolicy),
-        }),
-      ]);
+          body: JSON.stringify({
+            name: otPolicy.name,
+            minDurationMinutes: Number(otPolicy.minDurationMinutes) || 30,
+            roundingIntervalMinutes: Number(otPolicy.roundingIntervalMinutes) || 15,
+          }),
+        });
+      } else {
+        await apiFetch('/api/v1/overtime/policies', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: otPolicy.name || 'Standard Hospital OT Policy',
+            effectiveFrom: otPolicy.effectiveFrom || new Date().toISOString().slice(0, 10),
+            minDurationMinutes: Number(otPolicy.minDurationMinutes) || 30,
+            roundingIntervalMinutes: Number(otPolicy.roundingIntervalMinutes) || 15,
+            roundingMode: otPolicy.roundingMode || 'nearest',
+          }),
+        });
+      }
       modernAlert('Policies Saved', 'Attendance regularisation and overtime policies have been updated.');
       await load();
     } catch (err: any) {
@@ -387,41 +500,45 @@ export const MobileAttendancePoliciesSection: React.FC<{
       ) : (
         <View style={{ gap: 12, marginTop: 10 }}>
           <View style={styles.rowBetween}>
-            <Text style={styles.itemTitle}>Allow Self-Service Missed Attendance</Text>
+            <Text style={styles.itemTitle}>Multi-Stage Regularisation Approval</Text>
             <Switch
-              value={Boolean(regPolicy.allowSelfService)}
+              value={regPolicy.approvalMode === 'multi'}
               disabled={!canEdit}
-              onValueChange={v => setRegPolicy((p: any) => ({ ...p, allowSelfService: v }))}
+              onValueChange={v =>
+                setRegPolicy((p: any) => ({
+                  ...p,
+                  approvalMode: v ? 'multi' : 'single',
+                  approvalStages: v ? ['hod', 'hr'] : ['hr'],
+                }))
+              }
+            />
+          </View>
+          <View style={styles.rowBetween}>
+            <Text style={styles.itemTitle}>Auto-Update Payroll on Approval</Text>
+            <Switch
+              value={Boolean(regPolicy.updatePayrollOnApproval)}
+              disabled={!canEdit}
+              onValueChange={v => setRegPolicy((p: any) => ({ ...p, updatePayrollOnApproval: v }))}
             />
           </View>
           <View>
-            <Text style={styles.label}>Monthly Regularisation Limit</Text>
+            <Text style={styles.label}>Overtime Minimum Duration (Minutes)</Text>
             <TextInput
               style={styles.input}
               editable={canEdit}
               keyboardType="numeric"
-              value={String(regPolicy.monthlyLimit ?? 4)}
-              onChangeText={v => setRegPolicy((p: any) => ({ ...p, monthlyLimit: Number(v) || 0 }))}
+              value={String(otPolicy.minDurationMinutes ?? 30)}
+              onChangeText={v => setOtPolicy((p: any) => ({ ...p, minDurationMinutes: Number(v) || 30 }))}
             />
           </View>
           <View>
-            <Text style={styles.label}>Overtime Daily Threshold (Minutes)</Text>
+            <Text style={styles.label}>Overtime Rounding Interval (Minutes)</Text>
             <TextInput
               style={styles.input}
               editable={canEdit}
               keyboardType="numeric"
-              value={String(otPolicy.dailyThresholdMinutes ?? 480)}
-              onChangeText={v => setOtPolicy((p: any) => ({ ...p, dailyThresholdMinutes: Number(v) || 480 }))}
-            />
-          </View>
-          <View>
-            <Text style={styles.label}>Overtime Pay Multiplier (e.g. 1.5x or 2.0x)</Text>
-            <TextInput
-              style={styles.input}
-              editable={canEdit}
-              keyboardType="numeric"
-              value={String(otPolicy.multiplier ?? 1.5)}
-              onChangeText={v => setOtPolicy((p: any) => ({ ...p, multiplier: Number(v) || 1.5 }))}
+              value={String(otPolicy.roundingIntervalMinutes ?? 15)}
+              onChangeText={v => setOtPolicy((p: any) => ({ ...p, roundingIntervalMinutes: Number(v) || 15 }))}
             />
           </View>
           {canEdit ? (
@@ -548,5 +665,21 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '700',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.58)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 380,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
   },
 });

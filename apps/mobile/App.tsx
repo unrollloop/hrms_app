@@ -1627,7 +1627,14 @@ export default function App() {
               </>
             )}
 
-            {attendanceSubTab === 'stream' && <MobileLiveStreamSection apiFetch={apiFetch} />}
+            {attendanceSubTab === 'stream' && (
+              <MobileLiveStreamSection
+                apiFetch={apiFetch}
+                isSuperAdmin={Boolean(
+                  (session.roles || []).includes('Platform Super Admin')
+                )}
+              />
+            )}
 
             {attendanceSubTab === 'register' && <MobileDailyRegisterSection apiFetch={apiFetch} />}
 

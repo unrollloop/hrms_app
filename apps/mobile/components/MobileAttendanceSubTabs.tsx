@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   Modal,
   StyleSheet,
   Switch,
@@ -14,9 +15,14 @@ import { modernAlert } from './ModernAlertModal';
 
 type ApiFetchFn = <T = any>(path: string, init?: RequestInit) => Promise<T>;
 
-export const MobileLiveStreamSection: React.FC<{ apiFetch: ApiFetchFn }> = ({ apiFetch }) => {
+export const MobileLiveStreamSection: React.FC<{
+  apiFetch: ApiFetchFn;
+  isSuperAdmin?: boolean;
+}> = ({ apiFetch, isSuperAdmin = false }) => {
   const [events, setEvents] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [selfieModal, setSelfieModal] = useState<any | null>(null);
+  const [loadingSelfie, setLoadingSelfie] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -75,11 +81,67 @@ export const MobileLiveStreamSection: React.FC<{ apiFetch: ApiFetchFn }> = ({ ap
                     {ev.centreName ? ` • ${ev.centreName}` : ''}
                   </Text>
                 ) : null}
+                {isSuperAdmin && ev.selfieUrl ? (
+                  <TouchableOpacity
+                    style={[styles.smallBtn, { backgroundColor: '#4F46E5', alignSelf: 'flex-start', marginTop: 8 }]}
+                    disabled={loadingSelfie}
+                    onPress={async () => {
+                      setLoadingSelfie(true);
+                      try {
+                        const data = await apiFetch<any>(`/api/v1/platform/attendance-selfies/${ev.id}`);
+                        setSelfieModal(data);
+                      } catch (err: any) {
+                        modernAlert(
+                          'Selfie Unavailable',
+                          err?.message || 'Selfie expired after 7-day retention or not found.'
+                        );
+                      } finally {
+                        setLoadingSelfie(false);
+                      }
+                    }}
+                  >
+                    <Text style={styles.smallBtnText}>{loadingSelfie ? 'Loading...' : 'View Selfie'}</Text>
+                  </TouchableOpacity>
+                ) : null}
               </View>
             );
           })}
         </View>
       )}
+
+      <Modal
+        visible={Boolean(selfieModal)}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setSelfieModal(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.heading}>Captured Attendance Selfie</Text>
+            <Text style={[styles.muted, { marginTop: 2, marginBottom: 10 }]}>
+              {selfieModal?.employeeName} •{' '}
+              {selfieModal?.capturedAt ? new Date(selfieModal.capturedAt).toLocaleString() : ''}
+            </Text>
+            {selfieModal?.imageData ? (
+              <Image
+                source={{ uri: selfieModal.imageData }}
+                style={{ width: '100%', height: 260, borderRadius: 16, backgroundColor: '#0F172A' }}
+                resizeMode="contain"
+              />
+            ) : null}
+            <Text style={[styles.muted, { marginTop: 8 }]}>
+              Auto-deletes on {selfieModal?.expiresAt ? new Date(selfieModal.expiresAt).toLocaleDateString() : '—'} (7-day retention)
+            </Text>
+            <TouchableOpacity
+              style={[styles.primaryBtn, { marginTop: 12 }]}
+              onPress={() => setSelfieModal(null)}
+            >
+              <Text style={styles.primaryBtnText}>Close</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };

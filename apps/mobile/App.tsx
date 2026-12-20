@@ -67,6 +67,7 @@ import {
   MobileLeaveQuotasCard,
   MobilePayrollBatchesCard,
 } from './components/MobileLeavePayrollAdmin';
+import { DrishtiMobileAssistant } from './components/DrishtiMobileAssistant';
 
 // Keep native splash screen visible until stored session boots
 void SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -2134,6 +2135,15 @@ export default function App() {
           </View>
         </Modal>
       )}
+      {/* Drishti AI Assistant (controlled by Super Admin 'ai_assistant' module toggle) */}
+      <DrishtiMobileAssistant
+        apiFetch={apiFetch}
+        enabled={
+          !Array.isArray(session.enabledModules) ||
+          session.enabledModules.includes('ai_assistant')
+        }
+        isHrAdmin={isAdmin || isHr}
+      />
     </SafeAreaView>
   );
 

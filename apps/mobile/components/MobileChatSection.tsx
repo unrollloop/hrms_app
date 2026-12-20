@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+﻿import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { modernAlert } from './ModernAlertModal';
 import {
   StyleSheet,
   Text,
@@ -6,7 +7,6 @@ import {
   TouchableOpacity,
   ScrollView,
   TextInput,
-  Alert,
   Modal,
   Platform,
   ActivityIndicator,
@@ -142,7 +142,7 @@ export const MobileChatSection: React.FC<MobileChatSectionProps> = ({
         }),
       }).catch(() => undefined);
     } catch (err: any) {
-      Alert.alert('Sign-In Error', err.message || 'Unable to connect to hospital messaging service.');
+      modernAlert('Sign-In Error', err.message || 'Unable to connect to hospital messaging service.');
     } finally {
       setLoggingIn(false);
     }
@@ -267,7 +267,7 @@ export const MobileChatSection: React.FC<MobileChatSectionProps> = ({
       setReplyTo(null);
       void refreshData();
     } catch (err: any) {
-      Alert.alert('Cannot Send', err.message || 'Failed to deliver message');
+      modernAlert('Cannot Send', err.message || 'Failed to deliver message');
     } finally {
       setSending(false);
     }
@@ -279,7 +279,7 @@ export const MobileChatSection: React.FC<MobileChatSectionProps> = ({
       setContacts(list || []);
       setShowNewModal(true);
     } catch (err: any) {
-      Alert.alert('Error', err.message || 'Unable to fetch eligible contacts');
+      modernAlert('Error', err.message || 'Unable to fetch eligible contacts');
     }
   };
 
@@ -293,7 +293,7 @@ export const MobileChatSection: React.FC<MobileChatSectionProps> = ({
       setActiveConvId(conv.id);
       void refreshData();
     } catch (err: any) {
-      Alert.alert('Blocked', err.message);
+      modernAlert('Blocked', err.message);
     }
   };
 
@@ -309,7 +309,7 @@ export const MobileChatSection: React.FC<MobileChatSectionProps> = ({
       setActiveConvId(conv.id);
       void refreshData();
     } catch (err: any) {
-      Alert.alert('Denied', err.message);
+      modernAlert('Denied', err.message);
     }
   };
 
@@ -333,7 +333,7 @@ export const MobileChatSection: React.FC<MobileChatSectionProps> = ({
       });
       setPreferences(updated);
     } catch (err: any) {
-      Alert.alert('Error', err.message);
+      modernAlert('Error', err.message);
     }
   };
 

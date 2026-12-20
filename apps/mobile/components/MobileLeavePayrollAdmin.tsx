@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+﻿import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { modernAlert } from './ModernAlertModal';
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -150,7 +150,7 @@ export const MobileLeaveQuotasCard: React.FC<ApiProps> = ({
     const totalQuota = Number(d.q);
     const usedDays = Number(d.u);
     if (!Number.isFinite(totalQuota) || totalQuota < 0 || !Number.isFinite(usedDays) || usedDays < 0) {
-      Alert.alert('Invalid Values', 'Quota and Used days must be non-negative numbers.');
+      modernAlert('Invalid Values', 'Quota and Used days must be non-negative numbers.');
       return;
     }
     try {
@@ -163,18 +163,18 @@ export const MobileLeaveQuotasCard: React.FC<ApiProps> = ({
           usedDays,
         }),
       });
-      Alert.alert('Saved', `${b.name} updated (${Math.max(0, totalQuota - usedDays)}d left).`);
+      modernAlert('Saved', `${b.name} updated (${Math.max(0, totalQuota - usedDays)}d left).`);
       await loadEmpBalances(selectedMemId);
       onRefreshParent?.();
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Could not update leave balance');
+      modernAlert('Error', err?.message || 'Could not update leave balance');
     }
   };
 
   const handleBulkApply = async () => {
     const ids = bulkTargetEmps.map(e => String(e.membershipId || e.id));
     if (ids.length === 0 || !bulkTypeCode) {
-      Alert.alert('Required', 'Select a category with staff and a leave type.');
+      modernAlert('Required', 'Select a category with staff and a leave type.');
       return;
     }
     try {
@@ -187,18 +187,18 @@ export const MobileLeaveQuotasCard: React.FC<ApiProps> = ({
           value: deltaDays,
         }),
       });
-      Alert.alert('Updated', `Updated ${res?.updatedCount || ids.length} staff quota(s).`);
+      modernAlert('Updated', `Updated ${res?.updatedCount || ids.length} staff quota(s).`);
       await loadEmpBalances(selectedMemId);
       onRefreshParent?.();
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Bulk update failed');
+      modernAlert('Error', err?.message || 'Bulk update failed');
     }
   };
 
   const handleAddType = async () => {
     const q = Number(newTypeQuota);
     if (!newTypeName.trim() || !Number.isFinite(q) || q < 0) {
-      Alert.alert('Invalid', 'Enter a category name and non-negative quota.');
+      modernAlert('Invalid', 'Enter a category name and non-negative quota.');
       return;
     }
     try {
@@ -216,7 +216,7 @@ export const MobileLeaveQuotasCard: React.FC<ApiProps> = ({
       await loadEmpBalances(selectedMemId);
       onRefreshParent?.();
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Could not add leave category');
+      modernAlert('Error', err?.message || 'Could not add leave category');
     }
   };
 
@@ -382,7 +382,7 @@ export const MobileLeaveQuotasCard: React.FC<ApiProps> = ({
                     variant="danger"
                     compact
                     onPress={() =>
-                      Alert.alert('Deactivate Category', `Remove "${lt.name}"?`, [
+                      modernAlert('Deactivate Category', `Remove "${lt.name}"?`, [
                         { text: 'Cancel', style: 'cancel' },
                         {
                           text: 'Remove',
@@ -439,18 +439,18 @@ export const MobilePayrollBatchesCard: React.FC<ApiProps> = ({
           method: 'PUT',
           body: JSON.stringify({ recalculate: true }),
         });
-        Alert.alert('Updated', `Recalculated batch ${run.payrollMonth}.`);
+        modernAlert('Updated', `Recalculated batch ${run.payrollMonth}.`);
       } else if (action === 'approve') {
         await apiFetch(`/api/v1/payroll/runs/${encodeURIComponent(run.id)}/approve`, { method: 'POST' });
-        Alert.alert('Approved', `Batch ${run.payrollMonth} approved.`);
+        modernAlert('Approved', `Batch ${run.payrollMonth} approved.`);
       } else {
         await apiFetch(`/api/v1/payroll/runs/${encodeURIComponent(run.id)}/release`, { method: 'POST' });
-        Alert.alert('Released', `Batch ${run.payrollMonth} permanently locked.`);
+        modernAlert('Released', `Batch ${run.payrollMonth} permanently locked.`);
       }
       await loadRuns();
       onRefreshParent?.();
     } catch (err: any) {
-      Alert.alert('Action Failed', err?.message || 'Unable to complete batch action');
+      modernAlert('Action Failed', err?.message || 'Unable to complete batch action');
     }
   };
 
@@ -466,7 +466,7 @@ export const MobilePayrollBatchesCard: React.FC<ApiProps> = ({
       await loadRuns();
       onRefreshParent?.();
     } catch (err: any) {
-      Alert.alert('Reject Failed', err?.message || 'Unable to reject batch');
+      modernAlert('Reject Failed', err?.message || 'Unable to reject batch');
     }
   };
 
@@ -542,7 +542,7 @@ export const MobilePayrollBatchesCard: React.FC<ApiProps> = ({
                     variant="emerald"
                     compact
                     onPress={() =>
-                      Alert.alert('Release Batch', `Permanently lock ${r.payrollMonth}?`, [
+                      modernAlert('Release Batch', `Permanently lock ${r.payrollMonth}?`, [
                         { text: 'Cancel', style: 'cancel' },
                         { text: 'Release', onPress: () => void runAction(r, 'release') },
                       ])

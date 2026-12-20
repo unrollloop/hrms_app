@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+﻿import React, { useCallback, useEffect, useState } from 'react';
+import { modernAlert } from './ModernAlertModal';
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   Platform,
   Pressable,
@@ -20,7 +20,7 @@ const feedback = (title: string, msg: string) => {
   if (Platform.OS === 'android') {
     ToastAndroid.show(msg, ToastAndroid.SHORT);
   } else {
-    Alert.alert(title, msg);
+    modernAlert(title, msg);
   }
 };
 
@@ -98,7 +98,7 @@ export const MobileOverviewHolidaysCard: React.FC<MobileHolidaysCardProps> = ({
       await loadYear(year);
       await loadMonth();
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Could not update holiday');
+      modernAlert('Error', err?.message || 'Could not update holiday');
     }
   };
 
@@ -111,13 +111,13 @@ export const MobileOverviewHolidaysCard: React.FC<MobileHolidaysCardProps> = ({
       await loadYear(year);
       await loadMonth();
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Action failed');
+      modernAlert('Error', err?.message || 'Action failed');
     }
   };
 
   const handleAddHoliday = async () => {
     if (!newTitle.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(newDate.trim())) {
-      Alert.alert('Validation', 'Enter a valid title and date (YYYY-MM-DD).');
+      modernAlert('Validation', 'Enter a valid title and date (YYYY-MM-DD).');
       return;
     }
     try {
@@ -137,7 +137,7 @@ export const MobileOverviewHolidaysCard: React.FC<MobileHolidaysCardProps> = ({
       await loadYear(year);
       await loadMonth();
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Could not add holiday');
+      modernAlert('Error', err?.message || 'Could not add holiday');
     }
   };
 
@@ -352,7 +352,7 @@ export const MobileCampsSection: React.FC<MobileCampsSectionProps> = ({
 
   const handleCreateCamp = async () => {
     if (!campTitle.trim() || !venueName.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(campDate.trim())) {
-      Alert.alert('Required', 'Please enter Camp Title, Venue Name, and Date (YYYY-MM-DD).');
+      modernAlert('Required', 'Please enter Camp Title, Venue Name, and Date (YYYY-MM-DD).');
       return;
     }
     setCreating(true);
@@ -381,7 +381,7 @@ export const MobileCampsSection: React.FC<MobileCampsSectionProps> = ({
       feedback('Camp Created', 'New outreach camp scheduled.');
       await onRefresh();
     } catch (err: any) {
-      Alert.alert('Create Camp Failed', err?.message || 'Unable to schedule camp');
+      modernAlert('Create Camp Failed', err?.message || 'Unable to schedule camp');
     } finally {
       setCreating(false);
     }
@@ -389,7 +389,7 @@ export const MobileCampsSection: React.FC<MobileCampsSectionProps> = ({
 
   const handleRegisterPatient = async () => {
     if (!activeCamp || !patName.trim()) {
-      Alert.alert('Required', 'Patient name is required.');
+      modernAlert('Required', 'Patient name is required.');
       return;
     }
     const slotId = selectedSlotId || campSlots[0]?.id;
@@ -411,7 +411,7 @@ export const MobileCampsSection: React.FC<MobileCampsSectionProps> = ({
       feedback('Registered', 'Walk-in attendee registered.');
       await onRefresh();
     } catch (err: any) {
-      Alert.alert('Registration Failed', err?.message || 'Unable to register patient');
+      modernAlert('Registration Failed', err?.message || 'Unable to register patient');
     }
   };
 
@@ -691,7 +691,7 @@ export const MobileRosterSection: React.FC<MobileRosterSectionProps> = ({
 
   const handleCreateTemplate = async () => {
     if (!tplName.trim() || !tplCode.trim()) {
-      Alert.alert('Required', 'Shift name and code are required.');
+      modernAlert('Required', 'Shift name and code are required.');
       return;
     }
     try {
@@ -711,7 +711,7 @@ export const MobileRosterSection: React.FC<MobileRosterSectionProps> = ({
       feedback('Template Created', 'Shift template saved.');
       await onRefresh();
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Could not create template');
+      modernAlert('Error', err?.message || 'Could not create template');
     }
   };
 
@@ -725,14 +725,14 @@ export const MobileRosterSection: React.FC<MobileRosterSectionProps> = ({
       feedback('Roster Copied', `Copied ${res?.copiedCount || 0} shift(s).`);
       await onRefresh();
     } catch (err: any) {
-      Alert.alert('Copy Failed', err?.message || 'No previous week shifts found.');
+      modernAlert('Copy Failed', err?.message || 'No previous week shifts found.');
     }
   };
 
   const handleBulkAssign = async () => {
     const shiftId = selectedShiftId || shifts[0]?.id;
     if (selectedStaffIds.length === 0 || !shiftId || !/^\d{4}-\d{2}-\d{2}$/.test(assignDate)) {
-      Alert.alert('Required', 'Select at least 1 employee, a shift, and a valid date (YYYY-MM-DD).');
+      modernAlert('Required', 'Select at least 1 employee, a shift, and a valid date (YYYY-MM-DD).');
       return;
     }
     try {
@@ -754,7 +754,7 @@ export const MobileRosterSection: React.FC<MobileRosterSectionProps> = ({
       );
       await onRefresh();
     } catch (err: any) {
-      Alert.alert('Assignment Failed', err?.message || 'Could not assign shift');
+      modernAlert('Assignment Failed', err?.message || 'Could not assign shift');
     }
   };
 
@@ -995,7 +995,7 @@ export const MobileAttendanceManageSection: React.FC<MobileAttendanceManageSecti
 
   const handleSetLeave = async () => {
     if (selectedIds.length === 0) {
-      Alert.alert('Select Staff', 'Tap employees below to select them first.');
+      modernAlert('Select Staff', 'Tap employees below to select them first.');
       return;
     }
     try {
@@ -1016,13 +1016,13 @@ export const MobileAttendanceManageSection: React.FC<MobileAttendanceManageSecti
       feedback('Leave Saved', `Updated ${res?.count || 1} staff record(s).`);
       await load();
     } catch (err: any) {
-      Alert.alert('Failed', err?.message || 'Could not assign leave');
+      modernAlert('Failed', err?.message || 'Could not assign leave');
     }
   };
 
   const handleOverride = async () => {
     if (selectedIds.length === 0) {
-      Alert.alert('Select Staff', 'Tap employees below to select them first.');
+      modernAlert('Select Staff', 'Tap employees below to select them first.');
       return;
     }
     try {
@@ -1041,7 +1041,7 @@ export const MobileAttendanceManageSection: React.FC<MobileAttendanceManageSecti
       feedback('Override Saved', `Updated ${res?.count || 1} day(s).`);
       await load();
     } catch (err: any) {
-      Alert.alert('Failed', err?.message || 'Could not override attendance');
+      modernAlert('Failed', err?.message || 'Could not override attendance');
     }
   };
 
@@ -1199,7 +1199,7 @@ export const MobilePayrollSetupCard: React.FC<MobilePayrollSetupCardProps> = ({
 
   const handleSaveStructure = async () => {
     if (!stName.trim() || !stCode.trim()) {
-      Alert.alert('Required', 'Structure name and code are required.');
+      modernAlert('Required', 'Structure name and code are required.');
       return;
     }
     try {
@@ -1233,13 +1233,13 @@ export const MobilePayrollSetupCard: React.FC<MobilePayrollSetupCardProps> = ({
       setStDesc('');
       await load();
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Could not save structure');
+      modernAlert('Error', err?.message || 'Could not save structure');
     }
   };
 
   const handleSaveComponent = async () => {
     if (!cpName.trim() || !cpCode.trim()) {
-      Alert.alert('Required', 'Component name and code are required.');
+      modernAlert('Required', 'Component name and code are required.');
       return;
     }
     try {
@@ -1271,7 +1271,7 @@ export const MobilePayrollSetupCard: React.FC<MobilePayrollSetupCardProps> = ({
       setCpCode('');
       await load();
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Could not save component');
+      modernAlert('Error', err?.message || 'Could not save component');
     }
   };
 

@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+﻿import React, { useCallback, useEffect, useState } from 'react';
+import { modernAlert } from './ModernAlertModal';
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   Platform,
   StyleSheet,
@@ -29,7 +29,7 @@ const showFeedback = (title: string, msg: string) => {
   if (Platform.OS === 'android') {
     ToastAndroid.show(msg, ToastAndroid.SHORT);
   } else {
-    Alert.alert(title, msg);
+    modernAlert(title, msg);
   }
 };
 
@@ -137,10 +137,10 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
 
   const handleCalibrateCentre = (centre: any) => {
     if (!locationCoords) {
-      Alert.alert('GPS Unavailable', 'Acquire device GPS location first from Attendance & GPS or grant permission.');
+      modernAlert('GPS Unavailable', 'Acquire device GPS location first from Attendance & GPS or grant permission.');
       return;
     }
-    Alert.alert(
+    modernAlert(
       'Calibrate Hospital Geofence',
       `Set ${centre.name} perimeter center to your current GPS (${locationCoords.latitude.toFixed(5)}, ${locationCoords.longitude.toFixed(5)})?`,
       [
@@ -159,7 +159,7 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
               showFeedback('Geofence Updated', `${centre.name} geofence updated to live GPS.`);
               await onRefreshParent();
             } catch (err: any) {
-              Alert.alert('Calibration Failed', err?.message || 'Unable to update geofence');
+              modernAlert('Calibration Failed', err?.message || 'Unable to update geofence');
             }
           },
         },
@@ -169,7 +169,7 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
 
   const handleSaveDoctor = async () => {
     if (!docName.trim()) {
-      Alert.alert('Required', 'Doctor full name is required.');
+      modernAlert('Required', 'Doctor full name is required.');
       return;
     }
     try {
@@ -197,7 +197,7 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
       setShowDoctorModal(false);
       await loadTabData();
     } catch (err: any) {
-      Alert.alert('Doctor Save Failed', err?.message || 'Unable to save doctor record');
+      modernAlert('Doctor Save Failed', err?.message || 'Unable to save doctor record');
     }
   };
 
@@ -210,13 +210,13 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
       showFeedback('Doctor Status', `${doc.displayName || doc.name} ${nextVal ? 'activated' : 'deactivated'}`);
       await loadTabData();
     } catch (err: any) {
-      Alert.alert('Status Error', err?.message || 'Failed to update doctor status');
+      modernAlert('Status Error', err?.message || 'Failed to update doctor status');
     }
   };
 
   const handleCreateCabin = async () => {
     if (!cabinNumber.trim()) {
-      Alert.alert('Required', 'Cabin number is required.');
+      modernAlert('Required', 'Cabin number is required.');
       return;
     }
     try {
@@ -234,12 +234,12 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
       showFeedback('Cabin Created', 'Doctor cabin saved.');
       await loadTabData();
     } catch (err: any) {
-      Alert.alert('Cabin Error', err?.message || 'Unable to create cabin');
+      modernAlert('Cabin Error', err?.message || 'Unable to create cabin');
     }
   };
 
   const handleAssignCabinDoctor = (cabin: any, doc: any) => {
-    Alert.alert(
+    modernAlert(
       'Confirm Cabin Assignment',
       `Assign ${doc.displayName || doc.name} to Cabin ${cabin.cabinNumber}?`,
       [
@@ -259,7 +259,7 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
               showFeedback('Cabin Assigned', `Assigned ${doc.displayName || doc.name} to Cabin ${cabin.cabinNumber}`);
               await loadTabData();
             } catch (err: any) {
-              Alert.alert('Assignment Failed', err?.message || 'Unable to assign cabin');
+              modernAlert('Assignment Failed', err?.message || 'Unable to assign cabin');
             }
           },
         },
@@ -275,7 +275,7 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
       reset: { title: 'Reset Device Registration', verb: 'reset registration for', done: 'reset', destructive: true },
     };
     const meta = labels[action] || labels.revoke;
-    Alert.alert(
+    modernAlert(
       meta.title,
       `Are you sure you want to ${meta.verb} ${device.employeeName || device.deviceModel}?`,
       [
@@ -300,7 +300,7 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
               await loadTabData();
               await onRefreshParent();
             } catch (err: any) {
-              Alert.alert('Action Failed', err?.message || 'Unable to update device status');
+              modernAlert('Action Failed', err?.message || 'Unable to update device status');
             }
           },
         },
@@ -321,7 +321,7 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
       await loadTabData();
       await onRefreshParent();
     } catch (err: any) {
-      Alert.alert('Decision Failed', err?.message || 'Could not process request');
+      modernAlert('Decision Failed', err?.message || 'Could not process request');
     }
   };
 
@@ -334,13 +334,13 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
       showFeedback('Policy Saved', `Attendance channel set to ${policy}`);
       await loadTabData();
     } catch (err: any) {
-      Alert.alert('Policy Error', err?.message || 'Failed to update channel policy');
+      modernAlert('Policy Error', err?.message || 'Failed to update channel policy');
     }
   };
 
   const handleGenerateAdminOneTimeOtp = async (target: { userId?: string; membershipId?: string; label: string; email?: string }) => {
     if (!target.userId && !target.membershipId) {
-      Alert.alert('Unavailable', 'Account or membership ID is missing for this staff record.');
+      modernAlert('Unavailable', 'Account or membership ID is missing for this staff record.');
       return;
     }
     const targetKey = target.userId || target.membershipId || 'otp';
@@ -362,7 +362,7 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
         copied: false,
       });
     } catch (err: any) {
-      Alert.alert('OTP Generation Failed', err?.message || 'Only Organisation Admin or Super Admin can generate One-Time OTPs.');
+      modernAlert('OTP Generation Failed', err?.message || 'Only Organisation Admin or Super Admin can generate One-Time OTPs.');
     } finally {
       setGeneratingOtpFor(null);
     }
@@ -718,7 +718,7 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
                     await loadTabData();
                     await onRefreshParent();
                   } catch (err: any) {
-                    Alert.alert('Promote Error', err?.message || 'Could not promote punches');
+                    modernAlert('Promote Error', err?.message || 'Could not promote punches');
                   }
                 }}
               />
@@ -776,7 +776,7 @@ export const AdminModulesSection: React.FC<AdminModulesSectionProps> = ({
                           await loadTabData();
                           await onRefreshParent();
                         } catch (err: any) {
-                          Alert.alert('Promote Error', err?.message || 'Could not promote punch');
+                          modernAlert('Promote Error', err?.message || 'Could not promote punch');
                         }
                       }}
                     />

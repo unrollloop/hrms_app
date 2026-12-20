@@ -1,7 +1,7 @@
-import React, { useState, useCallback, useEffect } from 'react';
+﻿import React, { useState, useCallback, useEffect } from 'react';
+import { modernAlert } from './ModernAlertModal';
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   NativeModules,
   PermissionsAndroid,
@@ -283,7 +283,7 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
       setInternalToken(data.token);
       onAuthenticated?.(data);
     } catch (err: any) {
-      Alert.alert('Login Failed', err?.message || 'Unable to authenticate');
+      modernAlert('Login Failed', err?.message || 'Unable to authenticate');
     } finally {
       setBusy(false);
     }
@@ -291,7 +291,7 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
 
   const handleRequestOtp = async (reregister: boolean) => {
     if (ownerMismatchError) {
-      Alert.alert('Device Owner Mismatch', ownerMismatchError);
+      modernAlert('Device Owner Mismatch', ownerMismatchError);
       return;
     }
     setIsReregisterMode(reregister);
@@ -300,7 +300,7 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
       await inspectHardwareAndSim();
       setShowRegisterModal(true);
     } catch (err: any) {
-      Alert.alert('Verification Error', err?.message || 'Could not inspect device hardware');
+      modernAlert('Verification Error', err?.message || 'Could not inspect device hardware');
     } finally {
       setBusy(false);
     }
@@ -353,12 +353,12 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
       setKeyMaterial(keys);
       setBoundDevice(data.device || data);
       setShowRegisterModal(false);
-      Alert.alert(
+      modernAlert(
         isReregisterMode ? 'Re-registration Submitted' : 'Device Registered',
         `SIM Status: ${(data.device || data).simStatus}\nKey Storage: ${keys.keyStorageMechanism}${keys.isHardwareBacked ? ' (Hardware TEE)' : ''}`
       );
     } catch (err: any) {
-      Alert.alert('Verification Error', err?.message || 'Could not complete device binding');
+      modernAlert('Verification Error', err?.message || 'Could not complete device binding');
     } finally {
       setBusy(false);
     }
@@ -375,10 +375,10 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
       });
       if (res?.device) {
         setBoundDevice(res.device);
-        Alert.alert('SIM Integrity Verified', `Current SIM Status: ${res.device.simStatus}`);
+        modernAlert('SIM Integrity Verified', `Current SIM Status: ${res.device.simStatus}`);
       }
     } catch (err: any) {
-      Alert.alert('SIM Check Error', err?.message || 'Unable to verify SIM continuity');
+      modernAlert('SIM Check Error', err?.message || 'Unable to verify SIM continuity');
     } finally {
       setBusy(false);
     }
@@ -386,7 +386,7 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
 
   const handleReportOtherLost = (targetDev: any) => {
     if (!targetDev?.id) return;
-    Alert.alert(
+    modernAlert(
       'Report Lost Device & Revoke',
       `Permanently revoke ${targetDev.deviceModel || 'this handset'} (${targetDev.platform?.toUpperCase() || 'MOBILE'})? Attendance credentials on that lost device will stop working immediately.`,
       [
@@ -406,9 +406,9 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
               const data = await safeParseJson<any>(res);
               if (!res.ok) throw new Error(data.error || `Failed to report lost (${res.status})`);
               setOtherActiveDevices(prev => prev.filter(d => d.id !== targetDev.id));
-              Alert.alert('Lost Device Revoked', `${targetDev.deviceModel || 'Handset'} has been revoked.`);
+              modernAlert('Lost Device Revoked', `${targetDev.deviceModel || 'Handset'} has been revoked.`);
             } catch (err: any) {
-              Alert.alert('Error', err?.message || 'Failed to report lost device');
+              modernAlert('Error', err?.message || 'Failed to report lost device');
             } finally {
               setBusy(false);
             }

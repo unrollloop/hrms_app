@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+﻿import React, { useCallback, useEffect, useState } from 'react';
+import { modernAlert } from './ModernAlertModal';
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   Platform,
   ScrollView,
@@ -90,7 +90,7 @@ export const AttendanceApprovalSection: React.FC<AttendanceApprovalSectionProps>
 
   const handleSubmitRequest = async (saveAsDraft: boolean) => {
     if (!reason.trim()) {
-      Alert.alert('Reason Required', 'Please enter a valid clinical or operational reason.');
+      modernAlert('Reason Required', 'Please enter a valid clinical or operational reason.');
       return;
     }
     setSubmitting(true);
@@ -126,7 +126,7 @@ export const AttendanceApprovalSection: React.FC<AttendanceApprovalSectionProps>
       await loadRequests();
       if (onChanged) await onChanged();
     } catch (err: any) {
-      Alert.alert('Submission Rejected', err?.message || 'Unable to submit missed attendance request.');
+      modernAlert('Submission Rejected', err?.message || 'Unable to submit missed attendance request.');
     } finally {
       setSubmitting(false);
     }
@@ -136,7 +136,7 @@ export const AttendanceApprovalSection: React.FC<AttendanceApprovalSectionProps>
     if (!actionTarget) return;
     const { item, action } = actionTarget;
     if ((action === 'reject' || action === 'request_clarification') && !actionNote.trim()) {
-      Alert.alert('Note Required', 'Please enter a brief explanation for rejection or clarification.');
+      modernAlert('Note Required', 'Please enter a brief explanation for rejection or clarification.');
       return;
     }
     try {
@@ -155,7 +155,7 @@ export const AttendanceApprovalSection: React.FC<AttendanceApprovalSectionProps>
       await loadRequests();
       if (onChanged) await onChanged();
     } catch (err: any) {
-      Alert.alert('Action Denied', err?.message || 'Unable to complete approval action.');
+      modernAlert('Action Denied', err?.message || 'Unable to complete approval action.');
     }
   };
 

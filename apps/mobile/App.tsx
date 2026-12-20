@@ -1,7 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+﻿import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Animated,
   BackHandler,
   DrawerLayoutAndroid,
@@ -32,6 +31,13 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { calculateHaversineDistance } from '@minihrms/geofencing';
 import { MobileChatSection } from './components/MobileChatSection';
 import { DeviceSecurityPanel } from './components/DeviceSecurityPanel';
+import { ModernAlertHost, modernAlert } from './components/ModernAlertModal';
+import {
+  MobileAttendancePoliciesSection,
+  MobileDailyRegisterSection,
+  MobileLiveStreamSection,
+  MobileOvertimeSection,
+} from './components/MobileAttendanceSubTabs';
 import {
   buildDeviceContextHeaders,
   clearMobileSession,
@@ -163,6 +169,9 @@ export default function App() {
 
   // Side Drawer Navigation
   const [currentTab, setCurrentTab] = useState<MobileNavKey>('dashboard');
+  const [attendanceSubTab, setAttendanceSubTab] = useState<
+    'checkin' | 'stream' | 'register' | 'overview' | 'regularisation' | 'overtime' | 'policies' | 'devices'
+  >('checkin');
   const [mobileChatUnread, setMobileChatUnread] = useState(0);
   const [drawerOpenState, setDrawerOpenState] = useState(false);
 
@@ -386,7 +395,7 @@ export default function App() {
   const handleLogin = async () => {
     const cleanIdentifier = loginEmail.trim();
     if (!cleanIdentifier || !loginPassword) {
-      Alert.alert('Credentials Required', 'Please enter your registered email or mobile number and password.');
+      modernAlert('Credentials Required', 'Please enter your registered email or mobile number and password.');
       return;
     }
     setLoggingIn(true);
@@ -424,14 +433,14 @@ export default function App() {
       await saveMobileSession(nextSession);
       showToast(`Signed in to ${BRAND_NAME}`);
     } catch (err: any) {
-      Alert.alert('Sign-In Failed', err?.message || 'Unable to connect to Prasad Netralaya server.');
+      modernAlert('Sign-In Failed', err?.message || 'Unable to connect to Prasad Netralaya server.');
     } finally {
       setLoggingIn(false);
     }
   };
 
   const handleSignOut = () => {
-    Alert.alert('Sign Out', `Sign out of ${BRAND_NAME}?`, [
+    modernAlert('Sign Out', `Sign out of ${BRAND_NAME}?`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Sign Out',
@@ -458,7 +467,7 @@ export default function App() {
 
   const handleSwitchOrg = async () => {
     if (!session || (session.memberships || []).length <= 1) {
-      Alert.alert(BRAND_NAME, 'Your account is linked to a single active hospital organisation.');
+      modernAlert(BRAND_NAME, 'Your account is linked to a single active hospital organisation.');
       return;
     }
     const orgs = session.memberships;
@@ -487,7 +496,7 @@ export default function App() {
       setSelectedCampIdx(0);
       showToast(`Switched to ${nextOrg.organisationName || nextOrg.organisationId}`);
     } catch (err: any) {
-      Alert.alert('Switch Org Failed', err?.message || 'Unable to switch organisation');
+      modernAlert('Switch Org Failed', err?.message || 'Unable to switch organisation');
     }
   };
 
@@ -709,11 +718,11 @@ export default function App() {
     type: 'check_in' | 'break_start' | 'break_end' | 'check_out'
   ) => {
     if (deviceOwnerMismatch) {
-      Alert.alert('Attendance Module Disabled', deviceOwnerMismatch);
+      modernAlert('Attendance Module Disabled', deviceOwnerMismatch);
       return;
     }
     if (!boundDeviceCtx) {
-      Alert.alert(
+      modernAlert(
         'Device Binding Required',
         'Register and verify this Android device via OTP in the Device & SIM card above before marking attendance.'
       );
@@ -723,7 +732,7 @@ export default function App() {
       ? cameraPermission
       : await requestCameraPermission().catch(() => null);
     if (!perm?.granted) {
-      Alert.alert(
+      modernAlert(
         'Camera Permission Required',
         'Please grant camera permission to capture a live attendance verification selfie.'
       );
@@ -754,7 +763,7 @@ export default function App() {
       setPendingPunchType(null);
       await executeFinalPunch(punchType, selfieBase64);
     } catch (err: any) {
-      Alert.alert('Camera Error', err?.message || 'Unable to capture verification selfie.');
+      modernAlert('Camera Error', err?.message || 'Unable to capture verification selfie.');
     } finally {
       setCapturingSelfie(false);
     }
@@ -786,13 +795,16 @@ export default function App() {
       } else if (type === 'check_out') {
         setAttendanceStatus('Checked Out');
       }
-      Alert.alert(
-        'Signed Attendance Verified',
-        `Android Keystore & GPS verified at ${activeCentre.name}.\nDistance: ${punchRes.calculatedDistance ?? calculatedDistance ?? 0}m • Status: ${punchRes.status}\nTime: ${timeStr} IST`
+      const isRejectedOutside = punchRes.status === 'rejected_outside';
+      modernAlert(
+        isRejectedOutside ? 'Outside Geofence — Punch Rejected' : 'Signed Attendance Verified',
+        `Android Keystore & GPS verified at ${activeCentre.name}.\nDistance: ${punchRes.calculatedDistance ?? calculatedDistance ?? 0}m • Status: ${punchRes.status}\nTime: ${timeStr} IST`,
+        undefined,
+        isRejectedOutside ? 'error' : 'success'
       );
       await syncLiveModules(false);
     } catch (err: any) {
-      Alert.alert(
+      modernAlert(
         'Attendance Verification Blocked',
         err?.message || 'Device verification, geofence, or SIM continuity check failed.'
       );
@@ -814,7 +826,7 @@ export default function App() {
       showToast(`${doc.doctorName} -> ${nextStatus.replace(/_/g, ' ')}`);
       await syncLiveModules(false);
     } catch (err: any) {
-      Alert.alert('Update Denied', err?.message || 'Not authorised to update doctor status.');
+      modernAlert('Update Denied', err?.message || 'Not authorised to update doctor status.');
     }
   };
 
@@ -828,13 +840,13 @@ export default function App() {
       showToast(nextStatus === 'checked_in' ? 'Patient marked arrived' : 'Check-in reverted');
       await syncLiveModules(false);
     } catch (err: any) {
-      Alert.alert('Check-In Error', err?.message || 'Could not update camp registration');
+      modernAlert('Check-In Error', err?.message || 'Could not update camp registration');
     }
   };
 
   const handleApplyLeave = async () => {
     if (!leaveReason.trim()) {
-      Alert.alert('Required Field', 'Please enter a reason for your leave application.');
+      modernAlert('Required Field', 'Please enter a reason for your leave application.');
       return;
     }
     const days = Math.max(0.5, parseFloat(leaveDays) || 1);
@@ -855,12 +867,12 @@ export default function App() {
       showToast('Leave application submitted');
       await syncLiveModules(false);
     } catch (err: any) {
-      Alert.alert('Leave Error', err?.message || 'Failed to apply for leave');
+      modernAlert('Leave Error', err?.message || 'Failed to apply for leave');
     }
   };
 
   const handleLeaveDecision = (appItem: any, decision: 'approve' | 'reject') => {
-    Alert.alert(
+    modernAlert(
       `${decision === 'approve' ? 'Approve' : 'Reject'} Leave`,
       `${decision === 'approve' ? 'Approve' : 'Reject'} ${appItem.totalDays}d leave for ${appItem.employeeName || 'staff'}?`,
       [
@@ -877,7 +889,7 @@ export default function App() {
               showToast(`Leave ${decision}d`);
               await syncLiveModules(false);
             } catch (err: any) {
-              Alert.alert('Action Denied', err?.message || 'Unable to process leave decision');
+              modernAlert('Action Denied', err?.message || 'Unable to process leave decision');
             }
           },
         },
@@ -911,6 +923,7 @@ export default function App() {
 
     return (
       <SafeAreaView style={styles.loginSafeArea}>
+        <ModernAlertHost />
         <StatusBar barStyle="light-content" backgroundColor="#070D1F" />
         <ScrollView contentContainerStyle={styles.loginScroll} keyboardShouldPersistTaps="handled">
           <View style={styles.loginHero}>
@@ -1373,15 +1386,64 @@ export default function App() {
         {/* SCREEN: ATTENDANCE & HARDWARE DEVICE/SIM SECURITY */}
         {currentTab === 'attendance' && (
           <View style={styles.sectionStack}>
-            <DeviceSecurityPanel
-              activeOrgId={activeOrgId}
-              apiBaseUrl={MOBILE_API_BASE}
-              externalAuthToken={session.token}
-              refreshTrigger={deviceRefreshTick}
-              onOwnershipMismatch={setDeviceOwnerMismatch}
-              onSecurityStatusChange={setDeviceSecurityStatus}
-              onBoundReady={setBoundDeviceCtx}
-            />
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 8, paddingVertical: 2 }}
+            >
+              {[
+                { key: 'checkin' as const, label: 'Check-In & GPS' },
+                { key: 'stream' as const, label: 'Live Stream' },
+                { key: 'register' as const, label: 'Daily Register' },
+                ...((isAdmin || isHr) ? [{ key: 'overview' as const, label: 'Overview & Manage' }] : []),
+                { key: 'regularisation' as const, label: 'Missed Attendance' },
+                { key: 'overtime' as const, label: 'Overtime' },
+                ...((isAdmin || isHr) ? [{ key: 'policies' as const, label: 'Policies' }] : []),
+                { key: 'devices' as const, label: 'Device & Security' },
+                ...(!Array.isArray(session.enabledModules) || session.enabledModules.includes('biometrics')
+                  ? [{ key: 'biometrics' as const, label: 'Biometrics' }]
+                  : []),
+              ].map(tab => (
+                <NativeChip
+                  key={tab.key}
+                  label={tab.label}
+                  active={attendanceSubTab === tab.key}
+                  onPress={() => {
+                    if (tab.key === 'biometrics') {
+                      setCurrentTab('biometrics');
+                    } else {
+                      setAttendanceSubTab(tab.key);
+                    }
+                  }}
+                />
+              ))}
+            </ScrollView>
+
+            {attendanceSubTab === 'devices' && (
+              <DeviceSecurityPanel
+                activeOrgId={activeOrgId}
+                apiBaseUrl={MOBILE_API_BASE}
+                externalAuthToken={session.token}
+                refreshTrigger={deviceRefreshTick}
+                onOwnershipMismatch={setDeviceOwnerMismatch}
+                onSecurityStatusChange={setDeviceSecurityStatus}
+                onBoundReady={setBoundDeviceCtx}
+              />
+            )}
+
+            {attendanceSubTab === 'checkin' && (
+              <>
+                {(!boundDeviceCtx || deviceOwnerMismatch) && (
+                  <DeviceSecurityPanel
+                    activeOrgId={activeOrgId}
+                    apiBaseUrl={MOBILE_API_BASE}
+                    externalAuthToken={session.token}
+                    refreshTrigger={deviceRefreshTick}
+                    onOwnershipMismatch={setDeviceOwnerMismatch}
+                    onSecurityStatusChange={setDeviceSecurityStatus}
+                    onBoundReady={setBoundDeviceCtx}
+                  />
+                )}
 
             {deviceOwnerMismatch ? (
               <NativeCard style={{ backgroundColor: '#FFF1F2', borderColor: '#FDA4AF' }}>
@@ -1530,21 +1592,45 @@ export default function App() {
             </NativeCard>
               </>
             )}
+              </>
+            )}
 
-            <AttendanceApprovalSection
-              apiFetch={apiFetch}
-              orgName={orgDisplayName}
-              myMembershipId={activeMembership?.id || session.activeMembershipId}
-              canApprove={isHr || sessionPermissions.includes('attendance:correct') || sessionPermissions.includes('attendance:exception')}
-              employees={staffList}
-              openRequestTrigger={openRegModalTrigger}
-              onChanged={() => syncLiveModules(false)}
-            />
+            {attendanceSubTab === 'stream' && <MobileLiveStreamSection apiFetch={apiFetch} />}
 
-            <MobileAttendanceManageSection
-              apiFetch={apiFetch}
-              canManage={isAdmin || isHr}
-            />
+            {attendanceSubTab === 'register' && <MobileDailyRegisterSection apiFetch={apiFetch} />}
+
+            {attendanceSubTab === 'regularisation' && (
+              <AttendanceApprovalSection
+                apiFetch={apiFetch}
+                orgName={orgDisplayName}
+                myMembershipId={activeMembership?.id || session.activeMembershipId}
+                canApprove={isHr || sessionPermissions.includes('attendance:correct') || sessionPermissions.includes('attendance:exception')}
+                employees={staffList}
+                openRequestTrigger={openRegModalTrigger}
+                onChanged={() => syncLiveModules(false)}
+              />
+            )}
+
+            {attendanceSubTab === 'overview' && (
+              <MobileAttendanceManageSection
+                apiFetch={apiFetch}
+                canManage={isAdmin || isHr}
+              />
+            )}
+
+            {attendanceSubTab === 'overtime' && (
+              <MobileOvertimeSection
+                apiFetch={apiFetch}
+                canApprove={isAdmin || isHr || sessionPermissions.includes('attendance:correct')}
+              />
+            )}
+
+            {attendanceSubTab === 'policies' && (
+              <MobileAttendancePoliciesSection
+                apiFetch={apiFetch}
+                canEdit={isAdmin || isHr}
+              />
+            )}
           </View>
         )}
 
@@ -2061,7 +2147,7 @@ export default function App() {
                 loading={circPublishing}
                 onPress={async () => {
                   if (!circTitle.trim() || !circBody.trim()) {
-                    Alert.alert('Required', 'Please enter both title and message content.');
+                    modernAlert('Required', 'Please enter both title and message content.');
                     return;
                   }
                   setCircPublishing(true);
@@ -2079,7 +2165,7 @@ export default function App() {
                     showToast('Circular published to all staff');
                     await syncLiveModules(false);
                   } catch (err: any) {
-                    Alert.alert('Publish Failed', err?.message || 'Unable to publish circular');
+                    modernAlert('Publish Failed', err?.message || 'Unable to publish circular');
                   } finally {
                     setCircPublishing(false);
                   }
@@ -2144,6 +2230,7 @@ export default function App() {
         }
         isHrAdmin={isAdmin || isHr}
       />
+      <ModernAlertHost />
     </SafeAreaView>
   );
 

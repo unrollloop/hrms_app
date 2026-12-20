@@ -478,7 +478,6 @@ export default function App() {
 
   const handleSwitchOrg = async () => {
     if (!session || (session.memberships || []).length <= 1) {
-      modernAlert(BRAND_NAME, 'Your account is linked to a single active hospital organisation.');
       return;
     }
     const orgs = session.memberships;

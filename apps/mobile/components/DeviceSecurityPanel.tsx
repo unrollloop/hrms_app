@@ -469,6 +469,8 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
           >
             {ownerMismatchError
               ? 'Owner Mismatch'
+              : syncing && !boundDevice
+              ? 'Checking...'
               : boundDevice
               ? boundDevice.simStatus
               : 'Unregistered'}
@@ -505,12 +507,11 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
       ) : (
         <View style={styles.statusBox}>
           {syncing && !boundDevice && !ownerMismatchError ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 }}>
               <ActivityIndicator size="small" color="#4F46E5" />
               <Text style={styles.helperText}>Checking device &amp; SIM security status...</Text>
             </View>
-          ) : null}
-          {ownerMismatchError ? (
+          ) : ownerMismatchError ? (
             <View
               style={{
                 backgroundColor: '#FFF1F2',

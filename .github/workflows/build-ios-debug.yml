@@ -81,11 +81,7 @@ jobs:
 
       - name: Install CocoaPods dependencies
         working-directory: apps/mobile/ios
-        run: |
-          if ! grep -q "use_modular_headers!" Podfile; then
-            node -e 'const fs = require("fs"); fs.writeFileSync("Podfile", "use_modular_headers!\n" + fs.readFileSync("Podfile", "utf8"));'
-          fi
-          pod install --repo-update
+        run: pod install --repo-update
 
       - name: Build Unsigned iOS Device Debug .ipa (Standalone JS Bundle)
         working-directory: apps/mobile/ios

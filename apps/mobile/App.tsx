@@ -1,4 +1,4 @@
-﻿import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -206,6 +206,17 @@ export default function App() {
   >(null);
   const [cameraReady, setCameraReady] = useState(false);
   const [capturingSelfie, setCapturingSelfie] = useState(false);
+  const [geoRejectApproval, setGeoRejectApproval] = useState<{
+    eventType: 'check_in' | 'break_start' | 'break_end' | 'check_out';
+    distance: number;
+    radiusMeters: number;
+    centreName: string;
+    attendanceDate: string;
+    timeHHMM: string;
+    status: string;
+  } | null>(null);
+  const [geoRejectNote, setGeoRejectNote] = useState('');
+  const [submittingGeoApproval, setSubmittingGeoApproval] = useState(false);
 
   // Live Hospital Data
   const [staffCount, setStaffCount] = useState<number>(0);
@@ -796,10 +807,31 @@ export default function App() {
         setAttendanceStatus('Checked Out');
       }
       const isRejectedOutside = punchRes.status === 'rejected_outside';
+      const distMeters = Math.round(Number(punchRes.calculatedDistance ?? calculatedDistance ?? 0));
       modernAlert(
         isRejectedOutside ? 'Outside Geofence — Punch Rejected' : 'Signed Attendance Verified',
-        `Android Keystore & GPS verified at ${activeCentre.name}.\nDistance: ${punchRes.calculatedDistance ?? calculatedDistance ?? 0}m • Status: ${punchRes.status}\nTime: ${timeStr} IST`,
-        undefined,
+        `Android Keystore & GPS verified at ${activeCentre.name}.\nDistance: ${distMeters}m • Status: ${punchRes.status}\nTime: ${timeStr} IST`,
+        isRejectedOutside
+          ? [
+              { text: 'Dismiss', style: 'cancel' },
+              {
+                text: 'Raise Approval',
+                onPress: () => {
+                  const now = new Date();
+                  setGeoRejectNote('');
+                  setGeoRejectApproval({
+                    eventType: type,
+                    distance: distMeters,
+                    radiusMeters,
+                    centreName: activeCentre.name,
+                    attendanceDate: now.toISOString().slice(0, 10),
+                    timeHHMM: now.toTimeString().slice(0, 5),
+                    status: punchRes.status,
+                  });
+                },
+              },
+            ]
+          : undefined,
         isRejectedOutside ? 'error' : 'success'
       );
       await syncLiveModules(false);
@@ -2207,6 +2239,120 @@ export default function App() {
                 variant="secondary"
                 onPress={() => setSelectedPayslip(null)}
               />
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Geofence Rejection Approval Modal (Mandatory Note) */}
+      <Modal
+        visible={Boolean(geoRejectApproval)}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => !submittingGeoApproval && setGeoRejectApproval(null)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+              <View
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: 12,
+                  backgroundColor: '#FEF2F2',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <MaterialCommunityIcons name="map-marker-alert-outline" size={22} color="#DC2626" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.sectionHeading}>Raise Geofence Rejection Approval</Text>
+                <Text style={styles.mutedText}>
+                  {geoRejectApproval?.centreName} • {geoRejectApproval?.distance}m (Limit {geoRejectApproval?.radiusMeters}m)
+                </Text>
+              </View>
+            </View>
+
+            <Text style={styles.inputLabel}>
+              Mandatory Note / Reason <Text style={{ color: '#DC2626' }}>*</Text>
+            </Text>
+            <TextInput
+              style={[styles.modalInput, { minHeight: 88, textAlignVertical: 'top', marginTop: 6 }]}
+              value={geoRejectNote}
+              onChangeText={setGeoRejectNote}
+              multiline
+              placeholder="Explain why punch was outside campus geofence (e.g., outreach camp, field duty, patient escort)..."
+              placeholderTextColor="#94A3B8"
+            />
+
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
+              <View style={{ flex: 1 }}>
+                <NativeButton
+                  label="Cancel"
+                  variant="secondary"
+                  disabled={submittingGeoApproval}
+                  onPress={() => setGeoRejectApproval(null)}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <NativeButton
+                  label={submittingGeoApproval ? 'Submitting...' : 'Submit Approval'}
+                  variant="primary"
+                  loading={submittingGeoApproval}
+                  onPress={async () => {
+                    if (!geoRejectApproval) return;
+                    if (!geoRejectNote.trim()) {
+                      modernAlert(
+                        'Mandatory Note Required',
+                        'Please enter a note explaining the outside-geofence attendance before submitting.',
+                        undefined,
+                        'warning'
+                      );
+                      return;
+                    }
+                    setSubmittingGeoApproval(true);
+                    try {
+                      const missedEvent =
+                        geoRejectApproval.eventType === 'check_out' ? 'check_out' : 'check_in';
+                      const isoTime = `${geoRejectApproval.attendanceDate}T${geoRejectApproval.timeHHMM}:00Z`;
+                      await apiFetch('/api/v1/attendance/regularisation/requests', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                          membershipId: activeMembership?.id || session.activeMembershipId,
+                          attendanceDate: geoRejectApproval.attendanceDate,
+                          missedEvent,
+                          ...(missedEvent === 'check_in'
+                            ? { requestedCheckInAt: isoTime }
+                            : { requestedCheckOutAt: isoTime }),
+                          reason: geoRejectNote.trim(),
+                          approverMessage: `Geofence rejection approval (${geoRejectApproval.status}) at ${geoRejectApproval.centreName} — Distance: ${geoRejectApproval.distance}m (Limit: ${geoRejectApproval.radiusMeters}m).`,
+                          saveAsDraft: false,
+                        }),
+                      });
+                      setGeoRejectApproval(null);
+                      setGeoRejectNote('');
+                      modernAlert(
+                        'Approval Request Submitted',
+                        'Your geofence rejection approval request has been sent to HR/Admin for review.',
+                        undefined,
+                        'success'
+                      );
+                      await syncLiveModules(false);
+                    } catch (err: any) {
+                      modernAlert(
+                        'Submission Failed',
+                        err?.message || 'Unable to submit geofence approval request.',
+                        undefined,
+                        'error'
+                      );
+                    } finally {
+                      setSubmittingGeoApproval(false);
+                    }
+                  }}
+                />
+              </View>
             </View>
           </View>
         </View>

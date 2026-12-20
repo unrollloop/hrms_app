@@ -348,6 +348,15 @@ export const MobileCampsSection: React.FC<MobileCampsSectionProps> = ({
   const [patPhone, setPatPhone] = useState('');
   const [selectedSlotId, setSelectedSlotId] = useState('');
 
+  const [staffOptions, setStaffOptions] = useState<any[]>([]);
+  const [showAssignDutyModal, setShowAssignDutyModal] = useState(false);
+  const [dutyRole, setDutyRole] = useState<'optometrist' | 'doctor' | 'pro' | 'driver'>('optometrist');
+  const [dutyMembershipId, setDutyMembershipId] = useState('');
+  const [dutyNote, setDutyNote] = useState('');
+  const [assigningDuty, setAssigningDuty] = useState(false);
+  const [staffNoteInput, setStaffNoteInput] = useState('');
+  const [savingNote, setSavingNote] = useState(false);
+
   const activeCamp = camps[selectedCampIdx] || camps[0];
 
   const handleCreateCamp = async () => {
@@ -514,6 +523,166 @@ export const MobileCampsSection: React.FC<MobileCampsSectionProps> = ({
             <>
               <NativeCard>
                 <View style={styles.rowBetween}>
+                  <Text style={styles.cardHeading}>CAMP DUTIES &amp; TEAM</Text>
+                  {canManage && (
+                    <NativeButton
+                      label="Assign Duty"
+                      icon="account-check-outline"
+                      variant="primary"
+                      compact
+                      onPress={async () => {
+                        setShowAssignDutyModal(true);
+                        if (staffOptions.length === 0) {
+                          const list = await apiFetch<any[]>('/api/v1/staff').catch(() => []);
+                          setStaffOptions(Array.isArray(list) ? list : []);
+                        }
+                      }}
+                    />
+                  )}
+                </View>
+
+                <View style={{ gap: 8, marginTop: 10 }}>
+                  {([
+                    { key: 'optometrist', label: 'Optometrists', color: '#0369A1', bg: '#E0F2FE' },
+                    { key: 'doctor', label: 'Doctors', color: '#047857', bg: '#D1FAE5' },
+                    { key: 'pro', label: 'PRO', color: '#6D28D9', bg: '#EDE9FE' },
+                    { key: 'driver', label: 'Drivers', color: '#B45309', bg: '#FEF3C7' },
+                  ] as const).map(rm => {
+                    const assigned = (activeCamp.dutyAssignments || []).filter(
+                      (a: any) => a.dutyRole === rm.key
+                    );
+                    const needed = activeCamp.dutySpecifications?.[rm.key] ?? 1;
+                    return (
+                      <View
+                        key={rm.key}
+                        style={{
+                          backgroundColor: '#F8FAFC',
+                          borderRadius: 12,
+                          padding: 10,
+                          borderWidth: 1,
+                          borderColor: '#E2E8F0',
+                        }}
+                      >
+                        <View style={styles.rowBetween}>
+                          <View style={[styles.badge, { backgroundColor: rm.bg }]}>
+                            <Text style={[styles.badgeText, { color: rm.color }]}>{rm.label.toUpperCase()}</Text>
+                          </View>
+                          <Text style={styles.muted}>
+                            {assigned.length} / {needed} assigned
+                          </Text>
+                        </View>
+                        {assigned.length === 0 ? (
+                          <Text style={[styles.muted, { marginTop: 6 }]}>
+                            No {rm.label.toLowerCase()} assigned yet
+                          </Text>
+                        ) : (
+                          <View style={{ gap: 6, marginTop: 8 }}>
+                            {assigned.map((a: any) => (
+                              <View key={a.id} style={styles.rowBetween}>
+                                <View style={{ flex: 1 }}>
+                                  <Text style={styles.itemTitle}>{a.employeeName}</Text>
+                                  {a.note ? <Text style={styles.muted}>{a.note}</Text> : null}
+                                </View>
+                                {canManage && (
+                                  <Pressable
+                                    onPress={async () => {
+                                      try {
+                                        await apiFetch(`/api/v1/camps/${activeCamp.id}/duties/${a.id}`, {
+                                          method: 'DELETE',
+                                        });
+                                        feedback('Removed', `${a.employeeName} removed from ${rm.label}`);
+                                        await onRefresh();
+                                      } catch (err: any) {
+                                        modernAlert('Failed', err?.message || 'Unable to remove assignment');
+                                      }
+                                    }}
+                                  >
+                                    <MaterialCommunityIcons name="close-circle-outline" size={20} color="#DC2626" />
+                                  </Pressable>
+                                )}
+                              </View>
+                            ))}
+                          </View>
+                        )}
+                      </View>
+                    );
+                  })}
+                </View>
+
+                {activeCamp.campNotes ? (
+                  <View
+                    style={{
+                      marginTop: 10,
+                      padding: 10,
+                      borderRadius: 12,
+                      backgroundColor: '#EEF2FF',
+                      borderWidth: 1,
+                      borderColor: '#C7D2FE',
+                    }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: '#312E81' }}>
+                      Camp Brief: {activeCamp.campNotes}
+                    </Text>
+                  </View>
+                ) : null}
+
+                <View style={{ marginTop: 10, gap: 8 }}>
+                  <TextInput
+                    style={styles.input}
+                    value={staffNoteInput}
+                    onChangeText={setStaffNoteInput}
+                    placeholder="Add camp detail / operational note..."
+                    placeholderTextColor="#94A3B8"
+                  />
+                  <NativeButton
+                    label={savingNote ? 'Posting...' : 'Add Camp Note'}
+                    icon="note-plus-outline"
+                    variant="secondary"
+                    compact
+                    disabled={savingNote || !staffNoteInput.trim()}
+                    onPress={async () => {
+                      if (!staffNoteInput.trim()) return;
+                      setSavingNote(true);
+                      try {
+                        await apiFetch(`/api/v1/camps/${activeCamp.id}`, {
+                          method: 'PATCH',
+                          body: JSON.stringify({ staffNote: staffNoteInput.trim() }),
+                        });
+                        setStaffNoteInput('');
+                        feedback('Note Added', 'Camp update posted.');
+                        await onRefresh();
+                      } catch (err: any) {
+                        modernAlert('Failed', err?.message || 'Unable to add note');
+                      } finally {
+                        setSavingNote(false);
+                      }
+                    }}
+                  />
+                </View>
+
+                {(activeCamp.staffUpdates || []).length > 0 && (
+                  <View style={{ gap: 6, marginTop: 10 }}>
+                    {(activeCamp.staffUpdates || []).slice(0, 6).map((u: any) => (
+                      <View
+                        key={u.id}
+                        style={{
+                          padding: 8,
+                          borderRadius: 10,
+                          backgroundColor: '#F8FAFC',
+                          borderWidth: 1,
+                          borderColor: '#E2E8F0',
+                        }}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#0F172A' }}>{u.authorName}</Text>
+                        <Text style={{ fontSize: 12, color: '#334155', marginTop: 2 }}>{u.text}</Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </NativeCard>
+
+              <NativeCard>
+                <View style={styles.rowBetween}>
                   <Text style={styles.cardHeading}>TIME SLOTS ({campSlots.length})</Text>
                   <NativeButton
                     label="Register Attendee"
@@ -582,6 +751,100 @@ export const MobileCampsSection: React.FC<MobileCampsSectionProps> = ({
           )}
         </>
       )}
+
+      {/* Modal: Assign Staff to Camp Duty (Optometrist / Doctor / PRO / Driver) */}
+      <Modal visible={showAssignDutyModal} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalSheet}>
+            <View style={styles.rowBetween}>
+              <Text style={styles.modalTitle}>Assign Camp Duty</Text>
+              <Pressable onPress={() => setShowAssignDutyModal(false)}>
+                <MaterialCommunityIcons name="close" size={22} color={THEME.textMuted} />
+              </Pressable>
+            </View>
+            <ScrollView style={{ marginTop: 10 }}>
+              <Text style={[styles.muted, { marginBottom: 6 }]}>Duty Role</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+                {(['optometrist', 'doctor', 'pro', 'driver'] as const).map(rk => (
+                  <NativeChip
+                    key={rk}
+                    label={rk === 'pro' ? 'PRO' : rk.charAt(0).toUpperCase() + rk.slice(1)}
+                    active={dutyRole === rk}
+                    onPress={() => setDutyRole(rk)}
+                  />
+                ))}
+              </View>
+
+              <Text style={[styles.muted, { marginBottom: 6 }]}>Select Staff Member</Text>
+              <ScrollView style={{ maxHeight: 190, marginBottom: 12 }} nestedScrollEnabled>
+                <View style={{ gap: 6 }}>
+                  {staffOptions.map(st => {
+                    const mId = st.membershipId || st.id;
+                    const active = dutyMembershipId === mId;
+                    const name = st.fullName || `${st.firstName || ''} ${st.lastName || ''}`.trim();
+                    return (
+                      <Pressable
+                        key={mId}
+                        onPress={() => setDutyMembershipId(mId)}
+                        style={{
+                          padding: 10,
+                          borderRadius: 12,
+                          borderWidth: 1,
+                          borderColor: active ? THEME.primary : THEME.border,
+                          backgroundColor: active ? '#EEF2FF' : '#F8FAFC',
+                        }}
+                      >
+                        <Text style={{ fontSize: 13, fontWeight: '700', color: THEME.text }}>{name}</Text>
+                        <Text style={styles.muted}>{st.designation || st.staffCategory || 'Staff'}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </ScrollView>
+
+              <TextInput
+                style={styles.input}
+                placeholder="Optional duty note (e.g. Van #2, Refraction Kit)"
+                value={dutyNote}
+                onChangeText={setDutyNote}
+              />
+
+              <View style={{ marginTop: 12 }}>
+                <NativeButton
+                  label={assigningDuty ? 'Assigning...' : 'Confirm Assignment'}
+                  variant="primary"
+                  loading={assigningDuty}
+                  onPress={async () => {
+                    if (!activeCamp || !dutyMembershipId) {
+                      modernAlert('Required', 'Please select a staff member to assign.');
+                      return;
+                    }
+                    setAssigningDuty(true);
+                    try {
+                      await apiFetch(`/api/v1/camps/${activeCamp.id}/duties`, {
+                        method: 'POST',
+                        body: JSON.stringify({
+                          dutyRole,
+                          membershipId: dutyMembershipId,
+                          note: dutyNote.trim(),
+                        }),
+                      });
+                      setShowAssignDutyModal(false);
+                      setDutyNote('');
+                      feedback('Duty Assigned', `Assigned as ${dutyRole.toUpperCase()}.`);
+                      await onRefresh();
+                    } catch (err: any) {
+                      modernAlert('Assignment Failed', err?.message || 'Unable to assign camp duty');
+                    } finally {
+                      setAssigningDuty(false);
+                    }
+                  }}
+                />
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
 
       {/* Modal: Schedule New Medical Camp */}
       <Modal visible={showCreateCamp} transparent animationType="slide">

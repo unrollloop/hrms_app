@@ -245,7 +245,7 @@ export const DrishtiMobileAssistant: React.FC<DrishtiMobileProps> = ({
           activeOpacity={0.85}
           style={s.fabRound}
         >
-          <DrishtiAnimatedEyes size={52} />
+          <DrishtiAnimatedEyes size={42} />
         </TouchableOpacity>
       </View>
 
@@ -365,22 +365,22 @@ const s = StyleSheet.create({
   },
   sidePopup: {
     backgroundColor: '#172554',
-    borderRadius: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    elevation: 5,
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    elevation: 4,
     borderWidth: 1,
     borderColor: '#818CF8',
   },
   fabRound: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
-    elevation: 7,
+    elevation: 6,
   },
-  fabText: { color: '#FFFFFF', fontWeight: '800', fontSize: 12 },
+  fabText: { color: '#FFFFFF', fontWeight: '800', fontSize: 10 },
   modalBg: { flex: 1, backgroundColor: 'rgba(15,23,42,0.5)', justifyContent: 'flex-end' },
   sheet: { height: '78%', backgroundColor: '#FFFFFF', borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden' },
   header: { backgroundColor: '#172554', padding: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

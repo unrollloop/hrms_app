@@ -105,13 +105,14 @@ export const DrishtiMobileAssistant: React.FC<DrishtiMobileProps> = ({
   isHrAdmin,
 }) => {
   const [open, setOpen] = useState(false);
+  const [lang, setLang] = useState<'en' | 'kn'>('en');
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [messages, setMessages] = useState<Msg[]>([
     {
       id: 'welcome',
       role: 'assistant',
-      text: "Namaste! I'm Drishti, Prasad Netralaya's AI assistant. Ask me about leave balances, doctor cabins, shifts, holidays, or ask to apply leave / missed attendance.",
+      text: "Namaste! I'm Drishti, Prasad Netralaya's AI assistant. Ask me about leave balances, doctor cabins, shifts, holidays, or how to use any module.",
     },
   ]);
 
@@ -126,7 +127,7 @@ export const DrishtiMobileAssistant: React.FC<DrishtiMobileProps> = ({
     try {
       const res = await apiFetch<any>('/api/v1/ai/assistant', {
         method: 'POST',
-        body: JSON.stringify({ message: clean }),
+        body: JSON.stringify({ message: clean, language: lang }),
       });
       setMessages(prev => [
         ...prev,
@@ -177,13 +178,22 @@ export const DrishtiMobileAssistant: React.FC<DrishtiMobileProps> = ({
     }
   };
 
-  const quick = [
-    'My leave balance',
-    'Doctor cabins today',
-    'Upcoming holidays',
-    'My shifts',
-    ...(isHrAdmin ? ['HR pending summary'] : []),
-  ];
+  const quick =
+    lang === 'kn'
+      ? [
+          'ನನ್ನ ರಜೆ ಬ್ಯಾಲೆನ್ಸ್',
+          'ವೈದ್ಯರ ಕ್ಯಾಬಿನ್',
+          'ಹಾಜರಾತಿ ಹೇಗೆ ಹಾಕುವುದು?',
+          'ರಜೆ ಹೇಗೆ ಹಾಕುವುದು?',
+          ...(isHrAdmin ? ['HR ಬಾಕಿ ಸಾರಾಂಶ'] : []),
+        ]
+      : [
+          'My leave balance',
+          'Doctor cabins today',
+          'How to use Attendance?',
+          'How to apply Leave?',
+          ...(isHrAdmin ? ['HR pending summary'] : []),
+        ];
 
   return (
     <>
@@ -207,9 +217,19 @@ export const DrishtiMobileAssistant: React.FC<DrishtiMobileProps> = ({
                   <Text style={s.headerSub}>Prasad Netralaya Assistant</Text>
                 </View>
               </View>
-              <TouchableOpacity onPress={() => setOpen(false)} style={s.closeBtn}>
-                <Text style={{ color: '#FFFFFF', fontWeight: '800' }}>Close</Text>
-              </TouchableOpacity>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <TouchableOpacity
+                  onPress={() => setLang(l => (l === 'en' ? 'kn' : 'en'))}
+                  style={s.closeBtn}
+                >
+                  <Text style={{ color: '#FDE68A', fontWeight: '800', fontSize: 11 }}>
+                    {lang === 'en' ? 'ಕನ್ನಡ' : 'EN'}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => setOpen(false)} style={s.closeBtn}>
+                  <Text style={{ color: '#FFFFFF', fontWeight: '800' }}>Close</Text>
+                </TouchableOpacity>
+              </View>
             </View>
 
             <ScrollView

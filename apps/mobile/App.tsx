@@ -645,7 +645,21 @@ export default function App() {
             );
           }
         })
-        .catch(() => {});
+        .catch((err: any) => {
+          modernAlert(
+            'OTA Update Check Failed',
+            String(err?.message || err || 'Unable to verify signed OTA update.'),
+            [{ text: 'OK' }],
+            'error'
+          );
+        });
+    } else if (!__DEV__ && !Updates.isEnabled) {
+      modernAlert(
+        'OTA Updates Disabled',
+        'Updates.isEnabled is false in this APK build. Reinstall the latest APK with expo-updates enabled.',
+        [{ text: 'OK' }],
+        'info'
+      );
     }
   }, [syncLiveModules]);
 

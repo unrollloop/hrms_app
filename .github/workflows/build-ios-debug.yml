@@ -83,9 +83,7 @@ jobs:
         working-directory: apps/mobile/ios
         run: |
           if ! grep -q "use_modular_headers!" Podfile; then
-            sed -i '' '1i\
-use_modular_headers!
-' Podfile
+            node -e 'const fs = require("fs"); fs.writeFileSync("Podfile", "use_modular_headers!\n" + fs.readFileSync("Podfile", "utf8"));'
           fi
           pod install --repo-update
 

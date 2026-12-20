@@ -1,15 +1,28 @@
 {
-  "name": "prasad-netralaya-mobile",
+  "name": "minihrms-monorepo",
   "version": "1.0.0",
   "private": true,
-  "description": "Prasad Netralaya — Android Mobile App",
+  "description": "MiniHRMS — Multi-Organisation Hospital Workforce Management System",
   "packageManager": "pnpm@9.15.9",
   "scripts": {
+    "build": "pnpm -r build",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "typecheck": "tsc --noEmit",
+    "security:audit": "pnpm audit --audit-level=high",
+    "dev:api": "pnpm --filter @minihrms/worker-api dev",
+    "dev:web": "pnpm --filter @minihrms/app-web dev",
     "dev:mobile": "pnpm --filter @minihrms/app-mobile start",
-    "typecheck": "pnpm --filter @minihrms/app-mobile run typecheck",
-    "export:android": "pnpm --filter @minihrms/app-mobile export:android"
+    "mobile:web": "pnpm --filter @minihrms/app-mobile web",
+    "mobile:export": "pnpm --filter @minihrms/app-mobile export:all",
+    "dev:public": "pnpm --filter @minihrms/app-public-site dev",
+    "deploy": "pnpm --filter @minihrms/app-web build && node scripts/copy-assets.js && pnpm --filter @minihrms/worker-api run deploy"
   },
   "devDependencies": {
-    "typescript": "^5.4.5"
+    "@types/node": "^20.12.7",
+    "prettier": "^3.2.5",
+    "typescript": "^5.4.5",
+    "vitest": "^1.6.0"
   }
 }

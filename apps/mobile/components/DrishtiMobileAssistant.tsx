@@ -357,7 +357,7 @@ export const DrishtiMobileAssistant: React.FC<DrishtiMobileProps> = ({
 const s = StyleSheet.create({
   fabWrap: {
     position: 'absolute',
-    bottom: 22,
+    bottom: 92,
     right: 18,
     flexDirection: 'row',
     alignItems: 'center',

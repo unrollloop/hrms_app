@@ -61,6 +61,7 @@ import {
   MobileNavKey,
   SideNavigationDrawer,
 } from './components/SideNavigationDrawer';
+import { FloatingTabBar } from './components/FloatingTabBar';
 import { AdminModulesSection } from './components/AdminModulesSection';
 import { AttendanceApprovalSection } from './components/AttendanceApprovalSection';
 import {
@@ -175,6 +176,7 @@ export default function App() {
   >('checkin');
   const [mobileChatUnread, setMobileChatUnread] = useState(0);
   const [drawerOpenState, setDrawerOpenState] = useState(false);
+  const [moreSheetOpen, setMoreSheetOpen] = useState(false);
 
   // Attendance, Camera Selfie & Device Security
   const [boundDeviceCtx, setBoundDeviceCtx] = useState<any>(null);
@@ -1175,12 +1177,12 @@ export default function App() {
       {/* Android Material Top AppBar (Matching Web Header Drawer UX natively) */}
       <View style={styles.appBar}>
         <Pressable
-          onPress={openDrawer}
+          onPress={() => setMoreSheetOpen(true)}
           android_ripple={{ color: 'rgba(79,70,229,0.2)', borderless: true }}
           style={styles.appBarMenuBtn}
-          accessibilityLabel="Open Navigation Drawer"
+          accessibilityLabel="Open Navigation Menu"
         >
-          <MaterialCommunityIcons name="menu" size={24} color={THEME.text} />
+          <MaterialCommunityIcons name="apps" size={24} color={THEME.text} />
         </Pressable>
 
         <Pressable
@@ -1239,6 +1241,7 @@ export default function App() {
         style={styles.scrollBg}
         contentContainerStyle={[
           styles.scrollContent,
+          { paddingBottom: 110 },
           isTabletOrDesktop && { maxWidth: 920, alignSelf: 'center', width: '100%' },
         ]}
         refreshControl={
@@ -2383,6 +2386,24 @@ export default function App() {
           </View>
         </Modal>
       )}
+      {/* Floating Pill + Label Reveal + Badge Count Bottom Tab Bar */}
+      <FloatingTabBar
+        currentTab={currentTab}
+        onSelectTab={setCurrentTab}
+        unreadMessagesCount={mobileChatUnread}
+        userName={displayUserName}
+        userRoleLabel={userRoleLabel}
+        orgName={orgDisplayName}
+        isAdmin={isAdmin}
+        isHr={isHr}
+        permissions={sessionPermissions}
+        enabledModules={session.enabledModules}
+        hasMultipleOrgs={(session.memberships || []).length > 1}
+        onSwitchOrg={() => void handleSwitchOrg()}
+        onSignOut={handleSignOut}
+        moreOpenExternal={moreSheetOpen}
+        onMoreOpenChange={setMoreSheetOpen}
+      />
       {/* Drishti AI Assistant (controlled by Super Admin 'ai_assistant' module toggle) */}
       <DrishtiMobileAssistant
         apiFetch={apiFetch}
@@ -2395,22 +2416,6 @@ export default function App() {
       <ModernAlertHost />
     </SafeAreaView>
   );
-
-  if (Platform.OS === 'android') {
-    return (
-      <DrawerLayoutAndroid
-        ref={drawerRef}
-        drawerWidth={300}
-        drawerPosition="left"
-        drawerBackgroundColor={THEME.sidebar}
-        onDrawerOpen={() => setDrawerOpenState(true)}
-        onDrawerClose={() => setDrawerOpenState(false)}
-        renderNavigationView={renderDrawer}
-      >
-        {mainContent}
-      </DrawerLayoutAndroid>
-    );
-  }
 
   return mainContent;
 }

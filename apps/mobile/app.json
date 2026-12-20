@@ -4,6 +4,18 @@
     "slug": "minihrms-staff",
     "owner": "unrollloop",
     "version": "1.0.0",
+    "runtimeVersion": "1.0.0",
+    "updates": {
+      "enabled": true,
+      "url": "https://minihrms.unrollloop.com/api/v1/ota/manifest",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 3000,
+      "codeSigningCertificate": "./certs/ota-public.pem",
+      "codeSigningMetadata": {
+        "keyid": "prasad-ota-v1",
+        "alg": "rsa-v1_5-sha256"
+      }
+    },
     "icon": "./assets/icon.png",
     "orientation": "default",
     "userInterfaceStyle": "automatic",

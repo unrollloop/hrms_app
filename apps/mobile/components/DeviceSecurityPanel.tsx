@@ -53,6 +53,7 @@ interface DeviceSecurityPanelProps {
       longitude: number;
       accuracy: number;
       selfieBase64?: string;
+      centreId?: string;
     }) => Promise<any>;
   } | null) => void;
 }
@@ -268,7 +269,7 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
         authToken,
         device: boundDevice,
         keyMaterial,
-        executeSignedPunch: ({ eventType, latitude, longitude, accuracy, selfieBase64 }) =>
+        executeSignedPunch: ({ eventType, latitude, longitude, accuracy, selfieBase64, centreId }) =>
           signedMobilePunch({
             fetcher,
             deviceId: boundDevice.id,
@@ -279,6 +280,7 @@ export const DeviceSecurityPanel: React.FC<DeviceSecurityPanelProps> = ({
             longitude,
             accuracy,
             selfieBase64,
+            centreId,
           }),
       });
     } else {

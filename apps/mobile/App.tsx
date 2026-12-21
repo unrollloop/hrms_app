@@ -845,6 +845,7 @@ export default function App() {
         longitude: freshCoords.longitude,
         accuracy: freshCoords.accuracy,
         selfieBase64,
+        centreId: activeCentre?.id,
       });
       const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       const isRejected = punchRes.status !== 'verified' && punchRes.status !== 'exception_approved';
@@ -1649,37 +1650,47 @@ export default function App() {
               </View>
 
               <View style={{ gap: 10, marginTop: 12 }}>
-                <NativeButton
-                  label="Selfie + Check-In (Signed)"
-                  icon="camera-iris"
-                  variant="emerald"
-                  loading={isPunching}
-                  onPress={() => void handleInitiatePunch('check_in')}
-                />
-                <View style={{ flexDirection: 'row', gap: 10 }}>
-                  <View style={{ flex: 1 }}>
-                    <NativeButton
-                      label={attendanceStatus === 'On Break' ? 'Resume Duty' : 'Break Start'}
-                      icon="coffee-outline"
-                      variant="secondary"
-                      disabled={isPunching}
-                      onPress={() =>
-                        void handleInitiatePunch(
-                          attendanceStatus === 'On Break' ? 'break_end' : 'break_start'
-                        )
-                      }
-                    />
+                {attendanceStatus.includes('Punched In') ? (
+                  <View style={{ flexDirection: 'row', gap: 10 }}>
+                    <View style={{ flex: 1 }}>
+                      <NativeButton
+                        label="Break Start"
+                        icon="coffee-outline"
+                        variant="secondary"
+                        disabled={isPunching}
+                        loading={isPunching}
+                        onPress={() => void handleInitiatePunch('break_start')}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <NativeButton
+                        label="Check-Out"
+                        icon="logout"
+                        variant="danger"
+                        disabled={isPunching}
+                        loading={isPunching}
+                        onPress={() => void handleInitiatePunch('check_out')}
+                      />
+                    </View>
                   </View>
-                  <View style={{ flex: 1 }}>
-                    <NativeButton
-                      label="Check-Out"
-                      icon="logout"
-                      variant="danger"
-                      disabled={isPunching}
-                      onPress={() => void handleInitiatePunch('check_out')}
-                    />
-                  </View>
-                </View>
+                ) : attendanceStatus === 'On Break' ? (
+                  <NativeButton
+                    label="Break End"
+                    icon="play-circle-outline"
+                    variant="emerald"
+                    disabled={isPunching}
+                    loading={isPunching}
+                    onPress={() => void handleInitiatePunch('break_end')}
+                  />
+                ) : (
+                  <NativeButton
+                    label="Selfie + Check-In (Signed)"
+                    icon="camera-iris"
+                    variant="emerald"
+                    loading={isPunching}
+                    onPress={() => void handleInitiatePunch('check_in')}
+                  />
+                )}
               </View>
             </NativeCard>
               </>

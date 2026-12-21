@@ -42,6 +42,7 @@ export interface AttendancePunchInput {
   clientTimestamp: string;
   selfieBase64?: string;
   shiftAssignmentId?: string;
+  centreId?: string;
 }
 
 export class AttendanceService {
@@ -92,8 +93,15 @@ export class AttendanceService {
   }
 
   public processPunch(organisationId: string, input: AttendancePunchInput): AttendanceEvent {
-    // 1. Fetch active geofences for this organisation
-    const activeGeofences = this.getGeofences(organisationId).filter(g => g.isActive);
+    // 1. Fetch active geofences for this organisation (scoped to selected centre when specified)
+    let activeGeofences = this.getGeofences(organisationId).filter(g => g.isActive);
+    if (input.centreId) {
+      const centreGeofences = activeGeofences.filter(g => g.centreId === input.centreId);
+      if (centreGeofences.length === 0) {
+        throw new Error('No active geofence configured for the selected centre');
+      }
+      activeGeofences = centreGeofences;
+    }
     if (activeGeofences.length === 0) {
       throw new Error('No active geofences configured for this organisation');
     }

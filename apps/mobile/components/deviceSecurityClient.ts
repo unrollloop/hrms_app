@@ -378,6 +378,7 @@ export async function signedMobilePunch(params: {
   longitude: number;
   accuracy: number;
   selfieBase64?: string;
+  centreId?: string;
 }) {
   const credRes = await params.fetcher('/api/v1/device-security/credentials/issue', {
     method: 'POST',
@@ -405,6 +406,7 @@ export async function signedMobilePunch(params: {
       clientTimestamp: timestamp,
       clientChannel: 'mobile_app',
       deviceId: params.deviceId,
+      ...(params.centreId ? { centreId: params.centreId } : {}),
       ...(params.installationId ? { installationId: params.installationId } : {}),
       attendanceCredential: credJson.token,
       nonce,

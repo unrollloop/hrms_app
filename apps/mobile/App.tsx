@@ -2135,10 +2135,10 @@ export default function App() {
                 ? 'Align your face inside the frame for your Android Keystore signed punch.'
                 : 'Initializing front camera...'}
             </Text>
-            <View style={styles.cameraBox}>
+            <View style={styles.cameraBox} collapsable={false}>
               <CameraView
                 ref={cameraRef}
-                style={{ flex: 1 }}
+                style={{ width: '100%', height: 280 }}
                 facing="front"
                 onCameraReady={() => setCameraReady(true)}
               />
@@ -2804,6 +2804,7 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     padding: 18,
     elevation: 8,
+    overflow: 'hidden',
   },
   modalTitle: { fontSize: 17, fontWeight: '900', color: THEME.text, marginBottom: 4 },
   modalInput: {
@@ -2818,10 +2819,12 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   cameraBox: {
+    width: '100%',
     height: 280,
     borderRadius: 18,
     overflow: 'hidden',
     backgroundColor: '#0F172A',
     marginVertical: 14,
+    position: 'relative',
   },
 });

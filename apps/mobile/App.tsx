@@ -558,17 +558,31 @@ export default function App() {
         setStaffList(validStaff);
         setStaffCount(validStaff.length);
 
-        if (attStatusRes?.lastEventType) {
+        const fallbackLast =
+          attStatusRes?.lastEvent &&
+          (attStatusRes.lastEvent.status === 'verified' ||
+            attStatusRes.lastEvent.status === 'exception_approved')
+            ? attStatusRes.lastEvent
+            : null;
+        const resolvedEventType = attStatusRes?.lastEventType || fallbackLast?.eventType || null;
+        const resolvedPunchAt =
+          attStatusRes?.lastPunchAt ||
+          fallbackLast?.serverTimestamp ||
+          fallbackLast?.clientTimestamp ||
+          fallbackLast?.createdAt ||
+          null;
+
+        if (resolvedEventType) {
           const map: Record<string, string> = {
             check_in: 'Punched In (Active On Duty)',
             break_end: 'Punched In (Active On Duty)',
             break_start: 'On Break',
             check_out: 'Checked Out',
           };
-          setAttendanceStatus(map[attStatusRes.lastEventType] || 'Not Checked In');
-          if (attStatusRes.lastPunchAt) {
+          setAttendanceStatus(map[resolvedEventType] || 'Not Checked In');
+          if (resolvedPunchAt) {
             setLastPunchTime(
-              new Date(attStatusRes.lastPunchAt).toLocaleTimeString([], {
+              new Date(resolvedPunchAt).toLocaleTimeString([], {
                 hour: '2-digit',
                 minute: '2-digit',
               })
@@ -833,15 +847,17 @@ export default function App() {
         selfieBase64,
       });
       const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      setLastPunchTime(timeStr);
-      if (type === 'check_in' || type === 'break_end') {
-        setAttendanceStatus('Punched In (Active On Duty)');
-      } else if (type === 'break_start') {
-        setAttendanceStatus('On Break');
-      } else if (type === 'check_out') {
-        setAttendanceStatus('Checked Out');
-      }
       const isRejected = punchRes.status !== 'verified' && punchRes.status !== 'exception_approved';
+      if (!isRejected) {
+        setLastPunchTime(timeStr);
+        if (type === 'check_in' || type === 'break_end') {
+          setAttendanceStatus('Punched In (Active On Duty)');
+        } else if (type === 'break_start') {
+          setAttendanceStatus('On Break');
+        } else if (type === 'check_out') {
+          setAttendanceStatus('Checked Out');
+        }
+      }
       const distMeters = Math.round(Number(punchRes.calculatedDistance ?? calculatedDistance ?? 0));
       modernAlert(
         isRejected

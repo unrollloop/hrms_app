@@ -106,7 +106,7 @@ export const FloatingTabBar: React.FC<FloatingTabBarProps> = ({
                   <MaterialCommunityIcons
                     name={tab.icon}
                     size={21}
-                    color={active ? '#FFFFFF' : '#94A3B8'}
+                    color={active ? '#FFFFFF' : '#475569'}
                   />
                   {showBadge && (
                     <View style={styles.badge}>
@@ -136,7 +136,7 @@ export const FloatingTabBar: React.FC<FloatingTabBarProps> = ({
             <MaterialCommunityIcons
               name="apps"
               size={21}
-              color={isMoreActive ? '#FFFFFF' : '#94A3B8'}
+              color={isMoreActive ? '#FFFFFF' : '#475569'}
             />
             {isMoreActive && (
               <Text style={styles.activeLabel} numberOfLines={1}>
@@ -248,17 +248,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#0F172A',
-    borderRadius: 28,
+    backgroundColor: 'rgba(248, 250, 252, 0.86)',
+    borderRadius: 32,
     paddingHorizontal: 8,
-    paddingVertical: 8,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
+    paddingVertical: 7,
+    borderWidth: 1.25,
+    borderColor: 'rgba(255, 255, 255, 0.95)',
     shadowColor: '#0F172A',
-    shadowOpacity: 0.28,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 12,
+    shadowOpacity: 0.16,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 10 },
+    elevation: 14,
   },
   tabBtn: {
     flexDirection: 'row',
@@ -267,11 +267,18 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 13,
     paddingVertical: 10,
-    borderRadius: 22,
+    borderRadius: 24,
   },
   tabBtnActive: {
-    backgroundColor: '#4F46E5',
+    backgroundColor: 'rgba(79, 70, 229, 0.92)',
     paddingHorizontal: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.45)',
+    shadowColor: '#4F46E5',
+    shadowOpacity: 0.3,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
   },
   activeLabel: {
     color: '#FFFFFF',
@@ -290,7 +297,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 4,
     borderWidth: 1.5,
-    borderColor: '#0F172A',
+    borderColor: '#FFFFFF',
   },
   badgeText: {
     color: '#FFFFFF',

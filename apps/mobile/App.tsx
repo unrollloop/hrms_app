@@ -6,6 +6,7 @@ import {
   DrawerLayoutAndroid,
   Easing,
   Image,
+  Linking,
   Modal,
   NativeModules,
   PermissionsAndroid,
@@ -734,40 +735,101 @@ export default function App() {
   }, [session?.token, activeOrgId, deviceRefreshTick, apiFetch]);
 
   // Native Hardware GPS Acquisition
-  const refreshLocation = useCallback(async () => {
-    try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      setLocationPermission(status);
-      if (status !== 'granted') return null;
+  const refreshLocation = useCallback(
+    async (interactive = false) => {
+      try {
+        const perm = await Location.requestForegroundPermissionsAsync();
+        setLocationPermission(perm.status);
+        if (perm.status !== 'granted') {
+          if (interactive) {
+            modernAlert(
+              'Location Permission Required',
+              'Please allow Location access for Prasad Netralaya in Android App Settings to verify your hospital geofence.',
+              [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Open Settings', onPress: () => void Linking.openSettings() },
+              ],
+              'info'
+            );
+          }
+          return null;
+        }
 
-      const loc = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.High,
-      });
-      const coords = {
-        latitude: loc.coords.latitude,
-        longitude: loc.coords.longitude,
-        accuracy: Math.round(loc.coords.accuracy || 10),
-      };
-      setLocationCoords(coords);
+        const servicesEnabled = await Location.hasServicesEnabledAsync().catch(() => true);
+        if (!servicesEnabled) {
+          if (interactive) {
+            modernAlert(
+              'Device Location Turned Off',
+              'Please turn on GPS / Location in your phone Quick Settings, then tap Refresh GPS.',
+              [{ text: 'OK' }],
+              'info'
+            );
+          }
+          return null;
+        }
 
-      if (activeCentre?.latitude && activeCentre?.longitude) {
-        const dist = calculateHaversineDistance(
-          coords.latitude,
-          coords.longitude,
-          Number(activeCentre.latitude),
-          Number(activeCentre.longitude)
-        );
-        setCalculatedDistance(Math.round(dist));
+        let loc: Location.LocationObject | null = null;
+        let lastErr: any = null;
+        for (const accuracy of [Location.Accuracy.High, Location.Accuracy.Balanced]) {
+          try {
+            loc = await Location.getCurrentPositionAsync({ accuracy });
+            if (loc?.coords) break;
+          } catch (err) {
+            lastErr = err;
+          }
+        }
+        if (!loc?.coords) {
+          loc = await Location.getLastKnownPositionAsync({ maxAge: 120000 }).catch(() => null);
+        }
+        if (!loc?.coords) {
+          if (interactive) {
+            modernAlert(
+              'GPS Signal Unavailable',
+              String(
+                lastErr?.message ||
+                  'Could not acquire a GPS fix. Move near a window or open area and tap Refresh GPS.'
+              ),
+              [{ text: 'OK' }],
+              'error'
+            );
+          }
+          return null;
+        }
+
+        const coords = {
+          latitude: loc.coords.latitude,
+          longitude: loc.coords.longitude,
+          accuracy: Math.round(loc.coords.accuracy || 10),
+        };
+        setLocationCoords(coords);
+
+        if (activeCentre?.latitude && activeCentre?.longitude) {
+          const dist = calculateHaversineDistance(
+            coords.latitude,
+            coords.longitude,
+            Number(activeCentre.latitude),
+            Number(activeCentre.longitude)
+          );
+          setCalculatedDistance(Math.round(dist));
+        }
+        return coords;
+      } catch (err: any) {
+        if (interactive) {
+          modernAlert(
+            'Location Error',
+            String(err?.message || 'Unable to read device GPS coordinates.'),
+            [{ text: 'OK' }],
+            'error'
+          );
+        }
+        return null;
       }
-      return coords;
-    } catch {
-      setLocationPermission('denied');
-      return null;
-    }
-  }, [activeCentre?.latitude, activeCentre?.longitude]);
+    },
+    [activeCentre?.latitude, activeCentre?.longitude]
+  );
 
   useEffect(() => {
-    void refreshLocation();
+    void refreshLocation(false);
   }, [refreshLocation]);
 
   const radiusMeters = Number(activeCentre?.geofenceRadiusMeters || 150);
@@ -1620,7 +1682,7 @@ export default function App() {
                     icon="radar"
                     variant={locationPermission === 'granted' ? 'secondary' : 'primary'}
                     compact
-                    onPress={() => void refreshLocation()}
+                    onPress={() => void refreshLocation(true)}
                   />
                 </View>
 

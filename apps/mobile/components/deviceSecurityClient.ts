@@ -144,17 +144,21 @@ export function getKeyAliasForOrg(orgId?: string): string {
   return `minihrms_att_key_${safe}`;
 }
 
+const OTA_APP_VERSION = '1.0.1-v17';
+
 export async function getNativeDeviceDetails(platform: MobilePlatform): Promise<NativeDeviceMetadata & { installationId: string }> {
   if (nativeBridgeRef) {
     const [installationId, meta] = await Promise.all([
       nativeBridgeRef.getOrCreateInstallationId(),
       nativeBridgeRef.getDeviceMetadata(),
     ]);
+    const rawVer = meta.appVersion && meta.appVersion !== '1.0.0' ? meta.appVersion : OTA_APP_VERSION;
+    const normalizedVer = rawVer.includes('-v') ? rawVer : `${rawVer}-v17`;
     return {
       installationId,
       model: meta.model || (platform === 'android' ? 'Android Device' : 'iPhone'),
       osVersion: meta.osVersion || (platform === 'android' ? 'Android 14' : 'iOS 17'),
-      appVersion: meta.appVersion || '1.0.0',
+      appVersion: normalizedVer,
       manufacturer: meta.manufacturer,
       packageName: meta.packageName,
       isEmulator: meta.isEmulator,
@@ -164,7 +168,7 @@ export async function getNativeDeviceDetails(platform: MobilePlatform): Promise<
     installationId: createInstallationUuid(),
     model: platform === 'ios' ? 'iPhone 15' : 'Android Device',
     osVersion: platform === 'ios' ? 'iOS 17.5' : 'Android 14',
-    appVersion: '1.0.0',
+    appVersion: OTA_APP_VERSION,
   };
 }
 
@@ -482,7 +486,7 @@ export async function copyTextToClipboard(text: string, label: string = 'Prasad 
 
 let cachedInstallationId: string | null = null;
 let cachedAppPlatform: string = 'unknown';
-let cachedAppVersion: string = '1.0.0';
+let cachedAppVersion: string = OTA_APP_VERSION;
 
 export function setDeviceContextMetadata(params: {
   installationId?: string | null;

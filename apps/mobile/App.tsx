@@ -378,7 +378,11 @@ export default function App() {
           ...buildDeviceContextHeaders({
             installationId: boundDeviceCtx?.device?.installationId || null,
             platform: Platform.OS,
-            appVersion: Constants.expoConfig?.version || '1.0.0',
+            appVersion: `${Constants.expoConfig?.version || '1.0.1'}-v${
+              Platform.OS === 'ios'
+                ? Constants.expoConfig?.ios?.buildNumber || '17'
+                : Constants.expoConfig?.android?.versionCode || 17
+            }`,
           }),
           ...(init.headers || {}),
         },
@@ -422,7 +426,11 @@ export default function App() {
           'Content-Type': 'application/json',
           ...buildDeviceContextHeaders({
             platform: Platform.OS,
-            appVersion: Constants.expoConfig?.version || '1.0.0',
+            appVersion: `${Constants.expoConfig?.version || '1.0.1'}-v${
+              Platform.OS === 'ios'
+                ? Constants.expoConfig?.ios?.buildNumber || '17'
+                : Constants.expoConfig?.android?.versionCode || 17
+            }`,
           }),
         },
         body: JSON.stringify({
